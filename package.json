@@ -1,0 +1,24 @@
+{
+  "name": "a-bos-effect",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A learning port of finance-tools' a-bos to Effect, Foldkit and Alchemy",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@effect/platform-node": "4.2.0",
+    "effect": "4.2.0",
+    "smol-toml": "1.9.1"
+  },
+  "devDependencies": {
+    "@effect/vitest": "4.2.0",
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

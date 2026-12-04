@@ -1,0 +1,183 @@
+/**
+ * The policy register as a-bos reads it: its controls and their schedules (ADR-117).
+ * Port of `a-bos/src/abos/register.py`.
+ *
+ * What this module shows of Effect:
+ *
+ * - **Schema** decodes the parsed TOML into typed rows, so a malformed register
+ *   fails with a `ConfigError` at load time, not with `undefined` later.
+ * - **FileSystem** is a service the effect requires, not a global: tests and the
+ *   Node runtime each provide their own.
+ * - **Context.Service + Layer**: `PolicyRegister` is the loaded register as a
+ *   service, so commands ask for it instead of loading it themselves.
+ * - **Option** replaces Python's `None` for the optional schedule fields.
+ */
+import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect"
+import { parse } from "smol-toml"
+import { ConfigError, RecordRefused } from "./Errors.js"
+
+/** The trigger whose due dates are recorded as input (ADR-117 §4). */
+export const ASSESSMENT_TRIGGER = "assessment-received"
+
+/** The period of an assessment-triggered run: `<assessment>/<instalment>`. */
+const ASSESSMENT_PERIOD = /^\S+\/[1-9]\d*$/
+
+/** What one run checks, per ADR-117 §1 `period`: 2026-10, 2026-Q3, 2026. */
+const PERIOD_SHAPES = {
+  month: /^\d{4}-(0[1-9]|1[0-2])$/,
+  quarter: /^\d{4}-Q[1-4]$/,
+  year: /^\d{4}$/
+} as const
+
+const Period = Schema.Literals(["month", "quarter", "year"])
+export type Period = typeof Period.Type
+
+// --- The register's shape, as far as a-bos needs it. Other keys are ignored. ---
+
+const RawSchedule = Schema.Struct({
+  period: Schema.optionalKey(Period),
+  trigger: Schema.optionalKey(Schema.String),
+  deadline_months_after: Schema.optionalKey(Schema.Int),
+  run_working_days_before: Schema.optionalKey(Schema.Int)
+})
+
+const RawControl = Schema.Struct({
+  id: Schema.String,
+  entity: Schema.String,
+  schedule: Schema.optionalKey(RawSchedule),
+  // smol-toml parses a TOML local date to a TomlDate, a subclass of Date.
+  linked_on: Schema.optionalKey(Schema.Date)
+})
+
+const RawIndicator = Schema.Struct({
+  id: Schema.String,
+  entity: Schema.String,
+  controls: Schema.optionalKey(Schema.Array(Schema.String)),
+  grace_working_days: Schema.Int,
+  escalate_to: Schema.optionalKey(Schema.String)
+})
+
+const RawRegister = Schema.Struct({
+  control: Schema.optionalKey(Schema.Array(RawControl)),
+  indicator: Schema.optionalKey(Schema.Array(RawIndicator))
+})
+
+// --- The domain types. ---
+
+/** A `[[control]]` entry, as far as recording and reporting evaluations need it. */
+export interface Control {
+  readonly id: string
+  readonly entity: string
+  /** month | quarter | year, for a computed schedule. */
+  readonly period: Option.Option<Period>
+  /** What starts the run, for a schedule the calendar cannot give. */
+  readonly trigger: Option.Option<string>
+  readonly deadlineMonthsAfter: Option.Option<number>
+  readonly runWorkingDaysBefore: Option.Option<number>
+  /** When the control was linked (`YYYY-MM-DD`): no run is due before it. */
+  readonly linkedOn: Option.Option<string>
+}
+
+/** An `[[indicator]]` entry: the controls it watches and its grace (ADR-114, ADR-117). */
+export interface Indicator {
+  readonly id: string
+  readonly entity: string
+  readonly controls: ReadonlyArray<string>
+  readonly graceWorkingDays: number
+  /** The role that resolves a breach (ADR-119 §4). */
+  readonly escalateTo: Option.Option<string>
+}
+
+/** The loaded register: controls by id, indicators in declaration order. */
+export interface Register {
+  readonly controls: ReadonlyMap<string, Control>
+  readonly indicators: ReadonlyArray<Indicator>
+}
+
+const toControl = (raw: typeof RawControl.Type): Control => ({
+  id: raw.id,
+  entity: raw.entity,
+  period: Option.fromNullishOr(raw.schedule?.period),
+  trigger: Option.fromNullishOr(raw.schedule?.trigger),
+  deadlineMonthsAfter: Option.fromNullishOr(raw.schedule?.deadline_months_after),
+  runWorkingDaysBefore: Option.fromNullishOr(raw.schedule?.run_working_days_before),
+  linkedOn: Option.map(Option.fromNullishOr(raw.linked_on), (d) => d.toISOString().slice(0, 10))
+})
+
+const toIndicator = (raw: typeof RawIndicator.Type): Indicator => ({
+  id: raw.id,
+  entity: raw.entity,
+  controls: raw.controls ?? [],
+  graceWorkingDays: raw.grace_working_days,
+  escalateTo: Option.fromNullishOr(raw.escalate_to)
+})
+
+/**
+ * The register at `path`, decoded.
+ *
+ * Fails with `ConfigError` if the file is missing, is not valid TOML, or does
+ * not have the shape above.
+ */
+export const load = Effect.fn("Register.load")(function*(path: string) {
+  const fs = yield* FileSystem.FileSystem
+  const refuse = (message: string) => new ConfigError({ message, path })
+
+  const text = yield* fs.readFileString(path).pipe(
+    Effect.mapError(() => refuse("the policy register cannot be read"))
+  )
+  const toml = yield* Effect.try({
+    try: () => parse(text),
+    catch: () => refuse("the policy register is not valid TOML")
+  })
+  const raw = yield* Schema.decodeUnknownEffect(RawRegister)(toml).pipe(
+    Effect.mapError((issue) => refuse(`the policy register has the wrong shape: ${issue.message}`))
+  )
+  return {
+    controls: new Map((raw.control ?? []).map((c) => [c.id, toControl(c)])),
+    indicators: (raw.indicator ?? []).map(toIndicator)
+  } satisfies Register
+})
+
+/** The loaded register as a service: provide it once, read it anywhere. */
+export class PolicyRegister extends Context.Service<PolicyRegister, Register>()("abos/PolicyRegister") {
+  /** Load the register at `path` into the service. Needs a FileSystem. */
+  static readonly layer = (path: string) => Layer.effect(PolicyRegister, load(path))
+}
+
+/** The control `controlId`, or `RecordRefused` if the register declares none. */
+export const find = (register: Register, controlId: string): Effect.Effect<Control, RecordRefused> => {
+  const control = register.controls.get(controlId)
+  return control === undefined
+    ? Effect.fail(new RecordRefused({ message: "the register declares no such control", control: controlId }))
+    : Effect.succeed(control)
+}
+
+/** The indicator `indicatorId`, or `RecordRefused` if the register declares none. */
+export const findIndicator = (register: Register, indicatorId: string): Effect.Effect<Indicator, RecordRefused> => {
+  const indicator = register.indicators.find((i) => i.id === indicatorId)
+  return indicator === undefined
+    ? Effect.fail(new RecordRefused({ message: "the register declares no such indicator", indicator: indicatorId }))
+    : Effect.succeed(indicator)
+}
+
+/**
+ * Refuse a `period` that is not the shape the control's schedule checks.
+ *
+ * An assessment-triggered control's period is `<assessment>/<instalment>`.
+ * Another triggered control's period names its run and only has to be non-empty.
+ */
+export const checkPeriod = (control: Control, period: string): Effect.Effect<void, RecordRefused> => {
+  const refuse = (message: string) => Effect.fail(new RecordRefused({ message, control: control.id, period }))
+
+  if (Option.contains(control.trigger, ASSESSMENT_TRIGGER)) {
+    return ASSESSMENT_PERIOD.test(period) ? Effect.void : refuse("an assessment's run is <assessment>/<instalment>")
+  }
+  return Option.match(control.period, {
+    onNone: () => (period.trim() !== "" ? Effect.void : refuse("a triggered control needs a non-empty period")),
+    onSome: (kind) =>
+      PERIOD_SHAPES[kind].test(period) ? Effect.void : refuse(`the period does not have the shape of a ${kind}`)
+  })
+}
+
+/** The data directory of `entity`: the register says `TELCO`, the data root `telco`. */
+export const clientDirectory = (entity: string): string => entity.toLowerCase()
