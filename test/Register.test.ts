@@ -2,6 +2,9 @@
 import { NodeFileSystem } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Option } from "effect"
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as Register from "../src/Register.js"
 
@@ -79,6 +82,73 @@ describe("find", () => {
       const error = yield* Effect.flip(Register.load("/nonexistent/register.toml"))
       expect(error._tag).toBe("ConfigError")
     }).pipe(Effect.provide(NodeFileSystem.layer)))
+})
+
+/** Write `toml` to a fresh temporary register file and return its path. */
+const registerFile = (toml: string): string => {
+  const path = join(mkdtempSync(join(tmpdir(), "abos-")), "register.toml")
+  writeFileSync(path, toml)
+  return path
+}
+
+const CONTROL = (id: string, schedule: string) => `
+[[control]]
+id = "${id}"
+entity = "X"
+schedule = ${schedule}
+`
+
+const INDICATOR = (id: string, controls: string, grace = 2) => `
+[[indicator]]
+id = "${id}"
+entity = "X"
+controls = [${controls}]
+grace_working_days = ${grace}
+`
+
+const MONTHLY = '{ period = "month", deadline_months_after = 1, run_working_days_before = 5 }'
+
+/** The ConfigError message that loading `toml` fails with. */
+const loadError = (toml: string) =>
+  Effect.flip(Register.load(registerFile(toml))).pipe(
+    Effect.map((error) => error.message),
+    Effect.provide(NodeFileSystem.layer)
+  )
+
+describe("an inconsistent register is refused at load", () => {
+  it.effect("loads a consistent one", () =>
+    Register.load(registerFile(CONTROL("a", MONTHLY) + INDICATOR("k", '"a"'))).pipe(
+      Effect.map((register) => expect(register.controls.size).toBe(1)),
+      Effect.provide(NodeFileSystem.layer)
+    ))
+
+  it.effect("refuses a negative grace", () =>
+    Effect.map(loadError(CONTROL("a", MONTHLY) + INDICATOR("k", '"a"', -2)), (m) =>
+      expect(m).toMatch(/wrong shape/)))
+
+  it.effect("refuses a negative run offset", () =>
+    Effect.map(loadError(CONTROL("a", '{ period = "month", run_working_days_before = -5 }')), (m) =>
+      expect(m).toMatch(/wrong shape/)))
+
+  it.effect("refuses a duplicate control id", () =>
+    Effect.map(loadError(CONTROL("a", MONTHLY) + CONTROL("a", MONTHLY)), (m) =>
+      expect(m).toMatch(/more than once: a/)))
+
+  it.effect("refuses a duplicate indicator id", () =>
+    Effect.map(loadError(CONTROL("a", MONTHLY) + INDICATOR("k", '"a"') + INDICATOR("k", '"a"')), (m) =>
+      expect(m).toMatch(/more than once: k/)))
+
+  it.effect("refuses a control with neither a period nor a trigger", () =>
+    Effect.map(loadError(CONTROL("a", "{ deadline_months_after = 1 }")), (m) =>
+      expect(m).toMatch(/exactly one of .* a$/)))
+
+  it.effect("refuses a control with both a period and a trigger", () =>
+    Effect.map(loadError(CONTROL("a", '{ period = "year", trigger = "t" }')), (m) =>
+      expect(m).toMatch(/exactly one of/)))
+
+  it.effect("refuses an indicator watching an undeclared control", () =>
+    Effect.map(loadError(CONTROL("a", MONTHLY) + INDICATOR("k", '"a", "typo"')), (m) =>
+      expect(m).toMatch(/undeclared controls: k -> typo/)))
 })
 
 describe("checkPeriod", () => {

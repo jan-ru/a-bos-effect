@@ -10,7 +10,7 @@
  *
  * This module is plain TypeScript on purpose: pure date arithmetic needs no
  * Effect. A date is an ISO string, `YYYY-MM-DD`, computed in UTC so no time zone
- * can shift it.
+ * can shift it. Every function throws a `RangeError` on a malformed date.
  */
 
 /** A calendar date as `YYYY-MM-DD`. */
@@ -18,8 +18,27 @@ export type IsoDate = string
 
 const DAY_MS = 86_400_000
 
-const toUtc = (date: IsoDate): Date => new Date(`${date}T00:00:00Z`)
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
 const fromUtc = (date: Date): IsoDate => date.toISOString().slice(0, 10)
+
+/** True when `date` is `YYYY-MM-DD` and names a real day (not `2026-02-30`). */
+export const isIsoDate = (date: string): boolean => {
+  if (!ISO_DATE.test(date)) return false
+  const parsed = new Date(`${date}T00:00:00Z`)
+  return !Number.isNaN(parsed.getTime()) && fromUtc(parsed) === date
+}
+
+/**
+ * `date` as a UTC midnight.
+ *
+ * Throws a `RangeError` on anything but a real `YYYY-MM-DD` date: a malformed
+ * date is a caller's bug, and an answer computed from it would be wrong silently.
+ */
+const toUtc = (date: IsoDate): Date => {
+  if (!isIsoDate(date)) throw new RangeError(`not a YYYY-MM-DD date: ${JSON.stringify(date)}`)
+  return new Date(`${date}T00:00:00Z`)
+}
 const make = (year: number, month: number, day: number): IsoDate =>
   fromUtc(new Date(Date.UTC(year, month - 1, day)))
 
@@ -73,6 +92,7 @@ export const isWorkingDay = (date: IsoDate): boolean => {
 }
 
 const step = (start: IsoDate, count: number, direction: 1 | -1): IsoDate => {
+  if (!Number.isInteger(count) || count < 0) throw new RangeError(`not a count of days: ${count}`)
   let day = start
   let left = count
   while (left > 0) {

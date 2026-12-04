@@ -58,3 +58,21 @@ describe("Workdays", () => {
     expect(Workdays.workingDaysBefore("2026-10-31", 0)).toBe("2026-10-31")
   })
 })
+
+describe("malformed input", () => {
+  it.each(["2026-1-5", "2026-02-30", "2026-13-01", "05-01-2026", ""])("rejects %j", (date) => {
+    expect(Workdays.isIsoDate(date)).toBe(false)
+    expect(() => Workdays.isWorkingDay(date)).toThrow(RangeError)
+    expect(() => Workdays.workingDaysBefore(date, 1)).toThrow(RangeError)
+  })
+
+  it("accepts a leap day", () => {
+    expect(Workdays.isIsoDate("2028-02-29")).toBe(true)
+    expect(Workdays.isIsoDate("2026-02-29")).toBe(false)
+  })
+
+  it("rejects a negative or fractional count", () => {
+    expect(() => Workdays.workingDaysBefore("2026-10-31", -5)).toThrow(RangeError)
+    expect(() => Workdays.workingDaysAfter("2026-10-26", 1.5)).toThrow(RangeError)
+  })
+})

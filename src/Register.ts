@@ -34,11 +34,14 @@ export type Period = typeof Period.Type
 
 // --- The register's shape, as far as a-bos needs it. Other keys are ignored. ---
 
+/** A count of days or months: a negative one would silently give the start date. */
+const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
 const RawSchedule = Schema.Struct({
   period: Schema.optionalKey(Period),
   trigger: Schema.optionalKey(Schema.String),
-  deadline_months_after: Schema.optionalKey(Schema.Int),
-  run_working_days_before: Schema.optionalKey(Schema.Int)
+  deadline_months_after: Schema.optionalKey(Count),
+  run_working_days_before: Schema.optionalKey(Count)
 })
 
 const RawControl = Schema.Struct({
@@ -53,7 +56,7 @@ const RawIndicator = Schema.Struct({
   id: Schema.String,
   entity: Schema.String,
   controls: Schema.optionalKey(Schema.Array(Schema.String)),
-  grace_working_days: Schema.Int,
+  grace_working_days: Count,
   escalate_to: Schema.optionalKey(Schema.String)
 })
 
@@ -112,11 +115,45 @@ const toIndicator = (raw: typeof RawIndicator.Type): Indicator => ({
   escalateTo: Option.fromNullishOr(raw.escalate_to)
 })
 
+/** The ids that occur more than once in `ids`, in first-seen order. */
+const duplicates = (ids: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const id of ids) (seen.has(id) ? repeated : seen).add(id)
+  return [...repeated]
+}
+
 /**
- * The register at `path`, decoded.
+ * What is wrong with a decoded register beyond its shape, or `undefined` if nothing.
  *
- * Fails with `ConfigError` if the file is missing, is not valid TOML, or does
- * not have the shape above.
+ * The rules a schema cannot state field by field: ids are unique, every control
+ * has exactly one of a period and a trigger, and every control an indicator
+ * watches is declared.
+ */
+const inconsistency = (raw: typeof RawRegister.Type): string | undefined => {
+  const controls = raw.control ?? []
+  const indicators = raw.indicator ?? []
+
+  const twice = [...duplicates(controls.map((c) => c.id)), ...duplicates(indicators.map((i) => i.id))]
+  if (twice.length > 0) return `ids declared more than once: ${twice.join(", ")}`
+
+  const unscheduled = controls.filter((c) => (c.schedule?.period === undefined) === (c.schedule?.trigger === undefined))
+  if (unscheduled.length > 0) {
+    return `controls need exactly one of schedule.period and schedule.trigger: ${unscheduled.map((c) => c.id).join(", ")}`
+  }
+
+  const declared = new Set(controls.map((c) => c.id))
+  const unknown = indicators.flatMap((i) => (i.controls ?? []).filter((id) => !declared.has(id)).map((id) => `${i.id} -> ${id}`))
+  if (unknown.length > 0) return `indicators watch undeclared controls: ${unknown.join(", ")}`
+
+  return undefined
+}
+
+/**
+ * The register at `path`, decoded and checked.
+ *
+ * Fails with `ConfigError` if the file is missing, is not valid TOML, does not
+ * have the shape above, or is inconsistent (see `inconsistency`).
  */
 export const load = Effect.fn("Register.load")(function*(path: string) {
   const fs = yield* FileSystem.FileSystem
@@ -132,6 +169,8 @@ export const load = Effect.fn("Register.load")(function*(path: string) {
   const raw = yield* Schema.decodeUnknownEffect(RawRegister)(toml).pipe(
     Effect.mapError((issue) => refuse(`the policy register has the wrong shape: ${issue.message}`))
   )
+  const problem = inconsistency(raw)
+  if (problem !== undefined) return yield* refuse(`the policy register is inconsistent: ${problem}`)
   return {
     controls: new Map((raw.control ?? []).map((c) => [c.id, toControl(c)])),
     indicators: (raw.indicator ?? []).map(toIndicator)
