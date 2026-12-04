@@ -1,0 +1,793 @@
+# a-bos policy register: objectives, risks and controls, per legal entity.
+#
+# Declared by ADR-035 §7 (Accepted 2026-11-24); indicators by ADR-114 (Accepted 2026-11-25);
+# policies and procedures by ADR-116 (Accepted 2026-11-25); schedules by ADR-117
+# (Accepted 2026-11-26).
+# Limits stay in their own `limits.toml` (ADR-035 §3). Risk categories are
+# ADR-0007 §1's six.
+#
+# The chain is ADR-0007's ERM cycle: an objective (step 1) has risks (step 2), a
+# risk is assessed (step 3) and treated by controls (step 4). A control is defined
+# per ADR-0006 §2: definition here in a-bos, executor in the domain nearest the
+# data, evidence as a `ControlEvaluated` record. Its `type` is ADR-0003's
+# preventive / detective / reporting.
+#
+# Links are declared once, on the child (ADR-035 R-RSK-6): a risk names its
+# objective, an assessment and a control name their risk. A risk no control names
+# is untreated; the register projection shows it so, nothing here has to.
+#
+# Entries are event-shaped (ADR-035 §6): each names the event that would have
+# produced it, the actor and the date, so a future event log projects into the
+# same rows.
+#
+# Ids are semantic and stable, `<entity>.<subject>[.<tax>]`, in the style of
+# ADR-0008's activity ids. Taxes: `lb` loonheffingen, `vat` omzetbelasting (BTW),
+# `vpb` vennootschapsbelasting.
+
+# ==========================================================================
+# Policies (ADR-116; above ADR-0007 step 1)
+# ==========================================================================
+# A policy is the board's approved statement of intent and rules. An objective
+# or an appetite names the policy it serves (ADR-116 §2). A revision is a new
+# approval: approved_on and review_by change in the same commit (ADR-116 §3).
+
+[[policy]]
+id = "telco.tax-policy"
+entity = "TELCO"
+event = "PolicyApproved"
+statement = "Telco B.V. files every wage tax (LB), VAT and corporate income tax (VPB) return correctly and on time, and pays every amount due on time. Each filing and payment is checked before its deadline by someone other than its preparer, and the year's LB and VAT returns are checked against the ledger when the financial statements are compiled. Compliance risk is accepted only at the lowest rating (low)."
+owner = "managing-director"
+approved_by = "managing-director"
+approved_on = 2026-11-25
+review_by = 2027-11-25
+
+# ==========================================================================
+# Objectives (ADR-0007 step 1)
+# ==========================================================================
+# An objective is set with `ObjectiveSet` (glossary: Objective), beside
+# `RiskAppetiteSet` for the appetite.
+
+[[objective]]
+id = "telco.tax-obligations-met"
+entity = "TELCO"
+event = "ObjectiveSet"
+category = "compliance"           # COSO: operations / reporting / compliance
+policy = "telco.tax-policy"
+statement = "Telco B.V. meets its LB, VAT and VPB obligations: each return is correct and filed on time, and each amount due is paid on time, so that no penalties, collection interest or additional assessments arise."
+owner = "managing-director"
+set_by = "managing-director"
+set_on = 2026-11-24
+
+# ==========================================================================
+# Risks (ADR-0007 step 2)
+# ==========================================================================
+# Nine risks: three failure modes (filed late, filed wrong, paid late) x three
+# taxes. Each is its own risk because each is rated and treated on its own: the
+# same failure has a different likelihood per tax (see the assessments below).
+# Owner of every risk: the managing director, who answers legally for the
+# company's taxes and accepts the residual (step 5).
+
+# --- Filed late -------------------------------------------------------------
+
+[[risk]]
+id = "telco.tax-filing-late.lb"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"           # ADR-0007 §1: the loss is a penalty imposed by an authority
+tax = "LB"
+statement = "A monthly wage tax (LB) return is filed late or not at all."
+consequence = "A late-filing penalty (verzuimboete); an estimated assessment by the tax authority."
+cause = "The payroll service provider does not file, or files after the deadline."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+[[risk]]
+id = "telco.tax-filing-late.vat"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "VAT"
+statement = "A quarterly VAT return is filed late or not at all."
+consequence = "A late-filing penalty (verzuimboete)."
+cause = "The managing director, who prepares and files the return, misses the deadline."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+[[risk]]
+id = "telco.tax-filing-late.vpb"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "VPB"
+statement = "The annual corporate income tax (VPB) return is filed late or not at all."
+consequence = "A late-filing penalty (verzuimboete); an estimated assessment by the tax authority."
+cause = "The managing director, who prepares and files the return, does not finish it by the deadline: it depends on the closed financial year."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+# --- Filed wrong (LB and VAT: year-end check; VPB: no control yet) ---------
+
+[[risk]]
+id = "telco.tax-return-wrong.lb"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "LB"
+statement = "A wage tax (LB) return is incorrect or incomplete."
+consequence = "A correction or additional assessment (naheffingsaanslag) with interest; a penalty if the error is found to be negligent."
+cause = "Wrong payroll input to the service provider, or an error in its processing."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+[[risk]]
+id = "telco.tax-return-wrong.vat"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "VAT"
+statement = "A VAT return is incorrect or incomplete."
+consequence = "A correction or additional assessment (naheffingsaanslag) with interest; a penalty if the error is found to be negligent."
+cause = "Bookings missing or misclassified in Exact Online, or a wrong VAT treatment applied."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+[[risk]]
+id = "telco.tax-return-wrong.vpb"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "VPB"
+statement = "The corporate income tax (VPB) return is incorrect or incomplete."
+consequence = "An additional assessment (navorderingsaanslag) with interest; a penalty if the error is found to be negligent."
+cause = "An error in the fiscal profit computation or in the annual figures it starts from."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+# --- Paid late (payment check) ---------------------------------------------
+
+[[risk]]
+id = "telco.tax-payment-late.lb"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "LB"
+statement = "Wage tax (LB) due for a month is paid late or not at all."
+consequence = "A late-payment penalty (betaalverzuimboete); collection interest and costs."
+cause = "The payment is not made, or not made by the due date."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+[[risk]]
+id = "telco.tax-payment-late.vat"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "VAT"
+statement = "VAT due for a quarter is paid late or not at all."
+consequence = "A late-payment penalty (betaalverzuimboete); collection interest and costs."
+cause = "The payment is not made, or not made by the due date."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+[[risk]]
+id = "telco.tax-payment-late.vpb"
+entity = "TELCO"
+event = "RiskIdentified"
+objective = "telco.tax-obligations-met"
+category = "compliance"
+tax = "VPB"
+statement = "A VPB assessment (provisional or final) is paid after its payment term."
+consequence = "Collection interest (invorderingsrente) and collection costs (reminder, writ)."
+cause = "The assessment is missed, or its payment term is not met."
+owner = "managing-director"
+identified_by = "managing-director"
+identified_on = 2026-11-24
+
+# ==========================================================================
+# Rating scale (ADR-0007 §1): four levels, each a quantitative band
+# ==========================================================================
+# The bands are set per entity. `measure` says what the euro band measures; the
+# measure is the expected loss per year (how likely x how much). The managing
+# director set an estimate per tax (LB 50-150, VAT 250-500, VPB 1,000-5,000 a
+# year); the band edges close the gaps between those estimates at 250, 1,000 and
+# 5,000, so each band is contiguous and each estimate falls inside its own level.
+
+[scale.TELCO]
+measure = "expected loss per year, in euros"
+set_by = "managing-director"
+set_on = 2026-11-24
+# A band includes min_eur and excludes max_eur; level 4 has no upper edge.
+levels = [
+  { level = 1, name = "low",      min_eur = 0,     max_eur = 250 },
+  { level = 2, name = "medium",   min_eur = 250,   max_eur = 1000 },
+  { level = 3, name = "high",     min_eur = 1000,  max_eur = 5000 },
+  { level = 4, name = "critical", min_eur = 5000 },
+]
+
+# ==========================================================================
+# Risk appetite (ADR-0007 step 1): the highest net level accepted, per category
+# ==========================================================================
+# `RiskAppetiteSet`. Expressed on the scale above. A quantitative exposure limit
+# (ADR-035 §3, e.g. a concentration cap) is a different object and stays in
+# `limits.toml`.
+
+[[appetite]]
+entity = "TELCO"
+event = "RiskAppetiteSet"
+category = "compliance"
+max_level = 1
+policy = "telco.tax-policy"
+rationale = "No appetite for compliance risk. The scale has no zero, so the lowest level is the appetite."
+set_by = "managing-director"
+set_on = 2026-11-24
+
+# ==========================================================================
+# Assessments (ADR-0007 step 3)
+# ==========================================================================
+# Recorded as the risk owner's decision (`RiskAssessed`, ADR-035 §7), one entry
+# per assessment; a reassessment adds an entry. `basis = "gross"` is before the
+# controls below (it rests on who prepares the return); `basis = "net"` is with
+# them in place (ADR-0007 step 4). A risk with no control has only a gross rating,
+# which is also its net. A net rating is a design-time estimate: it assumes the
+# control operates (ADR-0007 §1).
+
+[[assessment]]
+risk = "telco.tax-filing-late.lb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 1
+expected_loss_eur = [50, 150]
+rationale = "Filed by a payroll service provider."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-filing-late.vat"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 2
+expected_loss_eur = [250, 500]
+rationale = "Prepared and filed by the managing director, who has to track the deadline."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-filing-late.vpb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 3
+expected_loss_eur = [1000, 5000]
+rationale = "Prepared and filed by the managing director; the deadline is a challenge to meet every year."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-filing-late.lb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "net"
+level = 1
+rationale = "With the LB filing check in place: a missing return is found 5 working days before the deadline, in time to file."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-filing-late.vat"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "net"
+level = 1
+rationale = "With the VAT filing check in place: a missing return is found 5 working days before the deadline, in time to file."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-filing-late.vpb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "net"
+level = 1
+rationale = "With the VPB filing check in place: a missing return is found 5 working days before the deadline, in time to file."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-payment-late.lb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 2
+rationale = "Without a control: not acceptable against the compliance appetite (low)."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-payment-late.vat"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 2
+rationale = "Without a control: not acceptable against the compliance appetite (low)."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-payment-late.vpb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 2
+rationale = "Without a control: not acceptable against the compliance appetite (low)."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-payment-late.lb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "net"
+level = 1
+rationale = "With the payment check in place (telco.tax-payment-check.lb)."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-payment-late.vat"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "net"
+level = 1
+rationale = "With the payment check in place (telco.tax-payment-check.vat)."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-payment-late.vpb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "net"
+level = 1
+rationale = "With the payment check in place (telco.tax-payment-check.vpb)."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-return-wrong.lb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 1
+rationale = "Rated low by the risk owner."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-return-wrong.vat"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 1
+rationale = "Rated low by the risk owner."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+[[assessment]]
+risk = "telco.tax-return-wrong.vpb"
+entity = "TELCO"
+event = "RiskAssessed"
+basis = "gross"
+level = 1
+rationale = "Rated low by the risk owner."
+assessed_by = "managing-director"
+assessed_on = 2026-11-24
+
+# ==========================================================================
+# Acceptance (ADR-0007 step 5)
+# ==========================================================================
+# `ResidualRiskAccepted`: the risk owner accepts each net rating against the
+# appetite of its category. Each names the accepting actor, the appetite and the
+# date (ADR-035 R-RSK-5). A later reassessment needs a new acceptance.
+
+[[acceptance]]
+risk = "telco.tax-filing-late.lb"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-filing-late.vat"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-filing-late.vpb"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-return-wrong.lb"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-return-wrong.vat"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-return-wrong.vpb"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-payment-late.lb"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-payment-late.vat"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+[[acceptance]]
+risk = "telco.tax-payment-late.vpb"
+entity = "TELCO"
+event = "ResidualRiskAccepted"
+net_level = 1                     # low
+appetite = "compliance <= 1"          # low
+accepted_by = "managing-director"
+accepted_on = 2026-11-24
+
+# ==========================================================================
+# Controls (ADR-0007 step 4; anatomy per ADR-0006 §2)
+# ==========================================================================
+# Every control names one risk (ADR-035 R-RSK-6), and its performer is never the
+# preparer of what it checks (R-RSK-7).
+
+# --- Filing checks: the return was filed on time ---------------------------
+# Shared by the three:
+#   type        detective (ADR-0003): it checks after the return is due to be filed
+#   nature      automated: a software agent performs it, on a schedule
+#   owner       controller: answers for the control running, judges an exception,
+#               keeps the evidence
+#   performer   software agent; not the preparer of any of the three returns
+#   run         before the filing deadline (each control's `schedule`, ADR-117), so a
+#               missing return can still be filed: the control detects, and thereby prevents the penalty
+#   escalation  not filed at the check -> managing director, the same day;
+#               re-check once filed and record a second evaluation
+#   evidence    a screenprint of the tax authority's business portal showing the
+#               entity's tax number, the period, the submission date and the date
+#               the screenprint was taken; stored per evaluation
+#   pass        the return for the period shows as filed, submission date <= deadline
+#   procedure   telco.tax-portal-check: the portal login, the check, the
+#               screenprint and the escalation, step by step (ADR-116)
+
+[[control]]
+id = "telco.tax-filing-check.lb"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-filing-late.lb"
+tax = "LB"
+statement = "The wage tax (loonheffingen) return for the month has been filed in the tax authority's portal, on or before the deadline."
+type = "detective"
+nature = "automated"
+schedule = { period = "month", deadline_months_after = 1, run_working_days_before = 5 }
+preparer = "payroll-service-provider"
+owner = "controller"
+performer = "software-agent"
+procedure = "telco.tax-portal-check"
+escalate_to = "managing-director"
+evidence = "screenprint"
+evidence_must_show = ["tax number", "period", "submission date", "screenprint date"]
+pass_when = "filed and submission date <= deadline"
+executor = "software-agent"       # ADR-0006 executor: an agent in the portal, no domain code
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+[[control]]
+id = "telco.tax-filing-check.vat"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-filing-late.vat"
+tax = "VAT"
+statement = "The VAT (omzetbelasting) return for the quarter has been filed in the tax authority's portal, on or before the deadline."
+type = "detective"
+nature = "automated"
+schedule = { period = "quarter", deadline_months_after = 1, run_working_days_before = 5 }
+preparer = "managing-director"
+owner = "controller"
+performer = "software-agent"
+procedure = "telco.tax-portal-check"
+escalate_to = "managing-director"
+evidence = "screenprint"
+evidence_must_show = ["tax number", "period", "submission date", "screenprint date"]
+pass_when = "filed and submission date <= deadline"
+executor = "software-agent"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+[[control]]
+id = "telco.tax-filing-check.vpb"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-filing-late.vpb"
+tax = "VPB"
+statement = "The corporate income tax (vennootschapsbelasting) return for the financial year has been filed in the tax authority's portal, on or before the deadline."
+type = "detective"
+nature = "automated"
+schedule = { period = "year", deadline_months_after = 5, run_working_days_before = 5 }   # before 1 June, per the Belastingdienst website
+preparer = "managing-director"
+owner = "controller"
+performer = "software-agent"
+procedure = "telco.tax-portal-check"
+escalate_to = "managing-director"
+evidence = "screenprint"
+evidence_must_show = ["tax number", "financial year", "submission date", "screenprint date"]
+pass_when = "filed and submission date <= deadline"
+executor = "software-agent"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+# --- Year-end checks: the returns were correct ------------------------------
+# The external accountant, when compiling the financial statements, compares the
+# year's returns with the ledger. An error found is corrected: for VAT by a
+# supplementary return (suppletie); for LB by correcting the earlier return of the
+# period concerned, which in practice is hardly ever done. Detective: it finds the
+# error after filing; the correction limits the loss to the tax and interest owed
+# and does not prevent them.
+# The external accountant prepares neither return, so is independent of both
+# (R-RSK-7). Evidence: the signed, finalised financial statements, which cannot be
+# compiled without these checks having been performed. Tolerance: a difference of
+# EUR 500 or more is corrected for LB, of EUR 100 or more for VAT.
+# Procedure: telco.tax-yearend-check.
+
+[[control]]
+id = "telco.tax-return-yearend-check.lb"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-return-wrong.lb"
+tax = "LB"
+statement = "After year end, the twelve wage tax returns agree with the year's payroll and the ledger; any error is corrected in the earlier return concerned."
+type = "detective"
+nature = "manual"
+schedule = { trigger = "financial-statements-compiled" }
+preparer = "payroll-service-provider"
+owner = "controller"
+performer = "external-accountant"
+procedure = "telco.tax-yearend-check"
+escalate_to = "managing-director"
+evidence = "signed, finalised financial statements"
+tolerance_eur = 500
+pass_when = "every difference of EUR 500 or more is corrected"
+correction = "correct the earlier return"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+[[control]]
+id = "telco.tax-return-yearend-check.vat"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-return-wrong.vat"
+tax = "VAT"
+statement = "After year end, the four VAT returns agree with the VAT accounts in Exact Online; any error is corrected by a suppletie."
+type = "detective"
+nature = "manual"
+schedule = { trigger = "financial-statements-compiled" }
+preparer = "managing-director"
+owner = "controller"
+performer = "external-accountant"
+procedure = "telco.tax-yearend-check"
+escalate_to = "managing-director"
+evidence = "signed, finalised financial statements"
+tolerance_eur = 100
+pass_when = "every difference of EUR 100 or more is corrected"
+correction = "suppletie"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+# --- Payment checks: the tax was paid on time --------------------------------
+# Added 2026-11-24 to bring late payment from medium to low, the compliance
+# appetite. Mirrors the filing check:
+#   type        detective: it checks before the payment is due, so a missing
+#               payment can still be made in time
+#   nature      automated: the software agent, in the same portal visit
+#   procedure   telco.tax-portal-check, as the filing checks
+#   preparer    managing director, who approves and makes the payment
+#   owner       controller
+#   run         before the payment due date (each control's `schedule`, ADR-117)
+#   pass        the portal shows the amount paid, or the managing director confirms
+#               the payment is scheduled for no later than the due date
+#   escalation  not paid and not scheduled -> managing director, the same day
+#   evidence    a screenprint of the portal's payment overview (or of the scheduled
+#               payment), with the tax number, period, amount, and screenprint date
+
+[[control]]
+id = "telco.tax-payment-check.lb"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-payment-late.lb"
+tax = "LB"
+statement = "The wage tax due for the month is paid, or scheduled to be paid, by the due date."
+type = "detective"
+nature = "automated"
+schedule = { period = "month", deadline_months_after = 1, run_working_days_before = 5 }   # due with the filing
+preparer = "managing-director"    # approves and makes the payment
+owner = "controller"
+performer = "software-agent"
+procedure = "telco.tax-portal-check"
+escalate_to = "managing-director"
+evidence = "screenprint"
+evidence_must_show = ["tax number", "period", "amount", "paid or scheduled date", "screenprint date"]
+pass_when = "paid, or scheduled for a date <= deadline"
+executor = "software-agent"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+[[control]]
+id = "telco.tax-payment-check.vat"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-payment-late.vat"
+tax = "VAT"
+statement = "The VAT due for the quarter is paid, or scheduled to be paid, by the due date."
+type = "detective"
+nature = "automated"
+schedule = { period = "quarter", deadline_months_after = 1, run_working_days_before = 5 }   # due with the filing
+preparer = "managing-director"    # approves and makes the payment
+owner = "controller"
+performer = "software-agent"
+procedure = "telco.tax-portal-check"
+escalate_to = "managing-director"
+evidence = "screenprint"
+evidence_must_show = ["tax number", "period", "amount", "paid or scheduled date", "screenprint date"]
+pass_when = "paid, or scheduled for a date <= deadline"
+executor = "software-agent"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+[[control]]
+id = "telco.tax-payment-check.vpb"
+entity = "TELCO"
+event = "ControlLinked"
+risk = "telco.tax-payment-late.vpb"
+tax = "VPB"
+statement = "Each VPB assessment (provisional or final) is paid, or scheduled to be paid, within its payment term."
+type = "detective"
+nature = "automated"
+schedule = { trigger = "assessment-received", run_working_days_before = 5 }   # due: the payment term on the assessment (ADR-117 §4)
+preparer = "managing-director"    # approves and makes the payment
+owner = "controller"
+performer = "software-agent"
+procedure = "telco.tax-portal-check"
+escalate_to = "managing-director"
+evidence = "screenprint"
+evidence_must_show = ["tax number", "assessment", "amount", "paid or scheduled date", "screenprint date"]
+pass_when = "paid, or scheduled for a date <= payment term"
+executor = "software-agent"
+linked_by = "managing-director"
+linked_on = 2026-11-24
+
+# ==========================================================================
+# Procedures (ADR-116; below ADR-0007 step 4)
+# ==========================================================================
+# A procedure entry indexes a document in a-bos/docs/processes/; the steps are
+# there, not here. A control names the procedure that performs it. A changed
+# document is re-approved under a new version (ADR-116 §3).
+
+[[procedure]]
+id = "telco.tax-portal-check"
+entity = "TELCO"
+event = "ProcedureApproved"
+document = "a-bos/docs/processes/telco-tax-portal-check.md"
+version = "2"
+owner = "controller"
+approved_by = "managing-director"
+approved_on = 2026-11-26
+review_by = 2027-11-26
+
+[[procedure]]
+id = "telco.tax-yearend-check"
+entity = "TELCO"
+event = "ProcedureApproved"
+document = "a-bos/docs/processes/telco-tax-yearend-check.md"
+version = "1"
+owner = "controller"
+approved_by = "managing-director"
+approved_on = 2026-11-25
+review_by = 2027-11-25
+
+# ==========================================================================
+# Indicators (ADR-0007 step 6; entry type per ADR-114)
+# ==========================================================================
+# An on-time KCI measures whether a control ran, not what it found (ADR-114 §2). The net
+# ratings above assume the filing and payment checks run. Each run needs the
+# managing director to log in to the portal first, so a missed login is a check
+# that does not run. This KCI makes that visible.
+#
+#   on time     a ControlEvaluated record for the period exists by the check's run
+#               date plus grace_working_days, which with the schedules below still
+#               leaves working days to file or pay (ADR-117 §2)
+#   breach      any watched check not on time -> KCIBreached, computed and never
+#               recorded; a check that ran and failed is not a breach (it follows
+#               the check's own escalation). A breach lasts until the escalate_to
+#               role records a BreachResolved with a note; recording the check late
+#               does not end it (ADR-119 §3-4)
+#   effect      while a breach is unresolved, the net rating of the risk the check
+#               treats shows as unsupported in the register projection (ADR-119 §4)
+#   not here    the year-end checks: their evidence is the signed financial
+#               statements, and they run once a year with the accountant
+
+[[indicator]]
+id = "telco.tax-checks-on-time"
+entity = "TELCO"
+event = "IndicatorSet"
+kind = "KCI"
+statement = "Every scheduled tax filing and payment check is evaluated by its run date plus the grace period."
+controls = [
+    "telco.tax-filing-check.lb",
+    "telco.tax-filing-check.vat",
+    "telco.tax-filing-check.vpb",
+    "telco.tax-payment-check.lb",
+    "telco.tax-payment-check.vat",
+    "telco.tax-payment-check.vpb",
+]
+measure = "share of the watched checks due in the period with a ControlEvaluated record by run date + grace"
+target = "100%"
+grace_working_days = 2
+breach_when = "any watched check has no ControlEvaluated record by run date + grace"
+breach_event = "KCIBreached"
+owner = "controller"
+escalate_to = "managing-director"
+escalation = "the same day: log in to the tax authority's portal so the agent can run the missed check"
+set_by = "managing-director"
+set_on = 2026-11-25
