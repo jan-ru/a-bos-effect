@@ -44,3 +44,7 @@ The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
 
 Versions are pinned exactly (`effect` 4.2.0): Effect UI is pre-release (not on npm yet) and Alchemy v2 is in beta,
 so upgrades are deliberate.
+
+## License and security
+
+MIT, see [LICENSE.md](LICENSE.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
