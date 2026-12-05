@@ -184,3 +184,39 @@ describe("checkPeriod", () => {
 it("lowers the entity for its client directory", () => {
   expect(Register.clientDirectory("TELCO")).toBe("telco")
 })
+
+describe("linked_on (review note on PR 1)", () => {
+  const linked = (value: string) => `
+[[control]]
+id = "a"
+entity = "X"
+schedule = ${MONTHLY}
+linked_on = ${value}
+`
+
+  it.effect("takes a local date", () =>
+    Register.load(registerFile(linked("2026-11-24"))).pipe(
+      Effect.map((register) => expect(register.controls.get("a")?.linkedOn).toEqual(Option.some("2026-11-24"))),
+      Effect.provide(NodeFileSystem.layer)
+    ))
+
+  it.effect.each(["09:00:00", "2026-11-24T09:00:00", "2026-11-24T09:00:00Z"])("refuses a time or date-time: %s", (value) =>
+    Effect.map(loadError(linked(value)), (m) => expect(m).toMatch(/wrong shape.*expected a date/s)))
+})
+
+describe("a load error keeps its cause (review note on PR 1)", () => {
+  const causeOf = (path: string) =>
+    Effect.flip(Register.load(path)).pipe(Effect.map((error) => error.cause), Effect.provide(NodeFileSystem.layer))
+
+  it.effect("keeps the I/O error of a missing file", () =>
+    Effect.map(causeOf("/nonexistent/register.toml"), (cause) => expect(cause).toMatchObject({ _tag: "PlatformError" })))
+
+  it.effect("keeps the TOML parse error", () =>
+    Effect.map(causeOf(registerFile("[[control]\n")), (cause) => expect(cause).toBeInstanceOf(Error)))
+
+  it.effect("keeps the schema issue", () =>
+    Effect.map(causeOf(registerFile(CONTROL("a", '{ period = "fortnight" }'))), (cause) => expect(cause).toBeDefined()))
+
+  it.effect("has none for an inconsistency, which has nothing underneath", () =>
+    Effect.map(causeOf(registerFile(CONTROL("a", "{ deadline_months_after = 1 }"))), (cause) => expect(cause).toBeUndefined()))
+})
