@@ -8,11 +8,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Installs the pnpm version pinned in package.json's packageManager field.
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
+      # Corepack, bundled with Node 22, runs the pnpm that package.json's packageManager
+      # field pins: no third-party setup action. setup-node's pnpm cache is not used,
+      # because it needs pnpm on PATH before Corepack can provide it.
+      - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
