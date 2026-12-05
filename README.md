@@ -33,10 +33,12 @@ The PDF report (reportlab) is out of scope.
 ## Commands
 
 ```bash
-npm ci
-npm run check      # tsc --noEmit, then vitest
-npm test           # tests only
+pnpm install --frozen-lockfile
+pnpm check         # tsc --noEmit, then vitest
+pnpm test          # tests only
 ```
+
+The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
 
 Versions are pinned exactly (`effect` 4.2.0): Effect UI is pre-release (not on npm yet) and Alchemy v2 is in beta,
 so upgrades are deliberate.
