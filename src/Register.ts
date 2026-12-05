@@ -13,7 +13,7 @@
  * - **Option** replaces Python's `None` for the optional schedule fields.
  */
 import { Context, Effect, FileSystem, Layer, Option, Schema } from "effect"
-import { parse } from "smol-toml"
+import { parse, TomlDate } from "smol-toml"
 import { ConfigError, RecordRefused } from "./Errors.js"
 
 /** The trigger whose due dates are recorded as input (ADR-117 §4). */
@@ -44,12 +44,20 @@ const RawSchedule = Schema.Struct({
   run_working_days_before: Schema.optionalKey(Count)
 })
 
+/**
+ * A TOML local date (`2026-11-24`). smol-toml parses every TOML date and time
+ * to a `TomlDate` (a subclass of `Date`), so a plain `Schema.Date` would also
+ * take a time (`09:00:00`) or a date-time. The filter keeps dates only.
+ */
+const LocalDate = Schema.instanceOf(TomlDate).check(
+  Schema.makeFilter((d) => d.isDate() || `expected a date (YYYY-MM-DD), got ${d.toISOString()}`)
+)
+
 const RawControl = Schema.Struct({
   id: Schema.String,
   entity: Schema.String,
   schedule: Schema.optionalKey(RawSchedule),
-  // smol-toml parses a TOML local date to a TomlDate, a subclass of Date.
-  linked_on: Schema.optionalKey(Schema.Date)
+  linked_on: Schema.optionalKey(LocalDate)
 })
 
 const RawIndicator = Schema.Struct({
@@ -157,17 +165,19 @@ const inconsistency = (raw: typeof RawRegister.Type): string | undefined => {
  */
 export const load = Effect.fn("Register.load")(function*(path: string) {
   const fs = yield* FileSystem.FileSystem
-  const refuse = (message: string) => new ConfigError({ message, path })
+  // `cause` is optional: an inconsistency (below) has nothing underneath it.
+  const refuse = (message: string, cause?: unknown) =>
+    new ConfigError(cause === undefined ? { message, path } : { message, path, cause })
 
   const text = yield* fs.readFileString(path).pipe(
-    Effect.mapError(() => refuse("the policy register cannot be read"))
+    Effect.mapError((cause) => refuse("the policy register cannot be read", cause))
   )
   const toml = yield* Effect.try({
     try: () => parse(text),
-    catch: () => refuse("the policy register is not valid TOML")
+    catch: (cause) => refuse("the policy register is not valid TOML", cause)
   })
   const raw = yield* Schema.decodeUnknownEffect(RawRegister)(toml).pipe(
-    Effect.mapError((issue) => refuse(`the policy register has the wrong shape: ${issue.message}`))
+    Effect.mapError((issue) => refuse(`the policy register has the wrong shape: ${issue.message}`, issue))
   )
   const problem = inconsistency(raw)
   if (problem !== undefined) return yield* refuse(`the policy register is inconsistent: ${problem}`)

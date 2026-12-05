@@ -11,7 +11,9 @@ import { Schema } from "effect"
 /** The policy register cannot be read or does not have the expected shape. */
 export class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", {
   message: Schema.String,
-  path: Schema.String
+  path: Schema.String,
+  /** What went wrong underneath (the I/O error, the TOML parse error, the schema issue), as Python's `raise ... from exc` keeps it. */
+  cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
 /**
