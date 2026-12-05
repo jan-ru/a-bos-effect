@@ -124,8 +124,11 @@ export const AMSTERDAM = "Europe/Amsterdam"
  * Amsterdam, so a report for a past date gives the same answer when it is run
  * again later.
  */
-export const recordedBy = (recordedAt: DateTime.DateTime, asOf: IsoDate): boolean =>
-  DateTime.formatIsoDate(DateTime.setZoneNamedUnsafe(recordedAt, AMSTERDAM)) <= asOf
+export const recordedBy = (recordedAt: DateTime.DateTime, asOf: IsoDate): boolean => amsterdamDate(recordedAt) <= asOf
+
+/** The date of `at` in Amsterdam, as `YYYY-MM-DD`: the day a recording counts for. */
+export const amsterdamDate = (at: DateTime.DateTime): IsoDate =>
+  DateTime.formatIsoDate(DateTime.setZoneNamedUnsafe(at, AMSTERDAM))
 
 /**
  * `at` as Python's `datetime.isoformat()` writes an aware UTC datetime:
