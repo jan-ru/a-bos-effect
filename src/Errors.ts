@@ -22,5 +22,20 @@ export class RecordRefused extends Schema.TaggedError<RecordRefused>()("RecordRe
   message: Schema.String,
   control: Schema.optionalKey(Schema.String),
   indicator: Schema.optionalKey(Schema.String),
-  period: Schema.optionalKey(Schema.String)
+  period: Schema.optionalKey(Schema.String),
+  /** A directory or file the request named. */
+  path: Schema.optionalKey(Schema.String),
+  /** The evaluation row the request named, or the one it corrects. */
+  id: Schema.optionalKey(Schema.Number),
+  /** The control and period of the row a correction names. */
+  corrects: Schema.optionalKey(Schema.String)
+}) {}
+
+/**
+ * The store misbehaves in a way no input caused, such as foreign keys that will
+ * not turn on. Not a user error: a bug or a broken environment.
+ */
+export class StorageError extends Schema.TaggedError<StorageError>()("StorageError", {
+  message: Schema.String,
+  path: Schema.String
 }) {}
