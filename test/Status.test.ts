@@ -18,6 +18,7 @@ const control = (fields: Partial<Register.Control> & Pick<Register.Control, "id"
   deadlineMonthsAfter: Option.none(),
   runWorkingDaysBefore: Option.none(),
   linkedOn: Option.none(),
+  risk: Option.none(),
   ...fields
 })
 
