@@ -25,23 +25,19 @@ export class RecordRefused extends Schema.TaggedError<RecordRefused>()("RecordRe
   control: Schema.optionalKey(Schema.String),
   indicator: Schema.optionalKey(Schema.String),
   period: Schema.optionalKey(Schema.String),
-  /** A file or directory the request named. */
+  /** A directory or file the request named. */
   path: Schema.optionalKey(Schema.String),
-  /** The evidence file the request named. */
-  evidence: Schema.optionalKey(Schema.String),
-  /** The row a correction names (`supersedes`). */
+  /** The evaluation row the request named, or the one it corrects. */
   id: Schema.optionalKey(Schema.Number),
-  /** The run the row a correction names belongs to: `<control> <period>`. */
-  corrects: Schema.optionalKey(Schema.String),
-  cause: Schema.optionalKey(Schema.Defect())
+  /** The control and period of the row a correction names. */
+  corrects: Schema.optionalKey(Schema.String)
 }) {}
 
 /**
- * The store failed in a way the user cannot fix by changing the input:
- * a broken database, a pragma that did not take. Python's `errors.StorageError`.
+ * The store misbehaves in a way no input caused, such as foreign keys that will
+ * not turn on. Not a user error: a bug or a broken environment.
  */
 export class StorageError extends Schema.TaggedError<StorageError>()("StorageError", {
   message: Schema.String,
-  path: Schema.optionalKey(Schema.String),
-  cause: Schema.optionalKey(Schema.Defect())
+  path: Schema.String
 }) {}

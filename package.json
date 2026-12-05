@@ -2,16 +2,17 @@
   "name": "a-bos-effect",
   "version": "0.1.0",
   "private": true,
-  "description": "A learning port of finance-tools' a-bos to Effect, Foldkit and Alchemy",
+  "description": "A learning port of finance-tools' a-bos to Effect, Effect UI and Alchemy",
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.16"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test"
+    "check": "pnpm typecheck && pnpm test"
   },
+  "packageManager": "pnpm@12.26.0",
   "dependencies": {
     "@effect/platform-node": "4.2.0",
     "@effect/sql-sqlite-node": "4.2.0",
