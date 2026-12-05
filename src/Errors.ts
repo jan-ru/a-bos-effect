@@ -8,10 +8,15 @@
  */
 import { Schema } from "effect"
 
-/** The policy register cannot be read or does not have the expected shape. */
+/**
+ * The configuration is wrong: the policy register cannot be read or does not
+ * have the expected shape, or a setting such as `FT_DATA_DIR` is missing.
+ * Exit 7, the CLI contract's configuration error (ADR-077 §2).
+ */
 export class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", {
   message: Schema.String,
-  path: Schema.String,
+  /** The file at fault, when there is one. */
+  path: Schema.optionalKey(Schema.String),
   /** What went wrong underneath (the I/O error, the TOML parse error, the schema issue), as Python's `raise ... from exc` keeps it. */
   cause: Schema.optionalKey(Schema.Defect())
 }) {}
