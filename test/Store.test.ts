@@ -51,19 +51,18 @@ const inStore = <A, E, R>(controls: string, effect: Effect.Effect<A, E, R>) =>
  * The store's layer closes the connection before the scope removes the directory.
  */
 const withStore = <A, E>(
-  f: (controls: string) => Effect.Effect<A, E, SqlClient.SqlClient | FileSystem.FileSystem | Path.Path>
+  f: (controls: string) => Effect.Effect<A, E, Store.EvaluationStore | FileSystem.FileSystem | Path.Path>
 ) =>
   node(Effect.gen(function*() {
     const { controls } = yield* client
     return yield* inStore(controls, f(controls))
   }))
 
-/** Run a raw statement past `append`, and return the `SqlError` SQLite refuses it with. */
-const refusedRaw = (statement: string) =>
-  Effect.gen(function*() {
-    const sql = yield* SqlClient.SqlClient
-    return yield* Effect.flip(sql.unsafe(statement))
-  })
+/** The `SqlError` SQLite refuses a raw statement with, run on `sql` past `append`'s own guards. */
+const refused = (sql: SqlClient.SqlClient, statement: string) => Effect.flip(sql.unsafe(statement))
+
+/** Run a raw statement on the evaluation store, and return the `SqlError` SQLite refuses it with. */
+const refusedRaw = (statement: string) => Effect.flatMap(Store.EvaluationStore, (sql) => refused(sql, statement))
 
 /** What SQLite itself said, which the driver keeps as the cause of the reason. */
 const sqliteSaid = (error: SqlError.SqlError): string => String(error.reason.cause)
@@ -84,7 +83,7 @@ describe("connect", () => {
   it.effect("turns foreign keys on", () =>
     withStore(() =>
       Effect.gen(function*() {
-        const sql = yield* SqlClient.SqlClient
+        const sql = yield* Store.EvaluationStore
         expect(yield* sql`PRAGMA foreign_keys`).toEqual([{ foreign_keys: 1 }])
       })
     ))
@@ -95,7 +94,7 @@ describe("connect", () => {
       yield* inStore(controls, Store.append(evaluation(), AT))
       const count = yield* inStore(
         controls,
-        Effect.flatMap(SqlClient.SqlClient, (sql) => sql`SELECT count(*) AS n FROM evaluation`)
+        Effect.flatMap(Store.EvaluationStore, (sql) => sql`SELECT count(*) AS n FROM evaluation`)
       )
       expect(count).toEqual([{ n: 1 }])
     })))
@@ -124,7 +123,7 @@ describe("append", () => {
   it.effect("writes a row as given", () =>
     withStore(() =>
       Effect.gen(function*() {
-        const sql = yield* SqlClient.SqlClient
+        const sql = yield* Store.EvaluationStore
         const id = yield* Store.append(evaluation({ accessBy: "managing-director" }), AT)
         const got = yield* sql`
           SELECT event, control, period, due_on, result, access_by, recorded_at
@@ -323,7 +322,7 @@ describe("the read side", () => {
       Effect.gen(function*() {
         const path = yield* Path.Path
         const error = yield* Effect.provide(
-          refusedRaw("CREATE TABLE intruder (x)"),
+          Effect.flatMap(SqlClient.SqlClient, (sql) => refused(sql, "CREATE TABLE intruder (x)")),
           Store.openReadOnly(path.join(controls, Store.STORE))
         )
         expect(sqliteSaid(error)).toMatch(/readonly/)

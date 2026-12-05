@@ -16,9 +16,10 @@
  * What this module shows of Effect:
  *
  * - **`effect/sql`**: queries are tagged templates on the `SqlClient` service, so
- *   every `${value}` is a bound parameter, never spliced text. The functions here
- *   ask for a `SqlClient`; `connect` is the Layer that provides one. A D1 driver
- *   can provide the same service later without these functions changing.
+ *   every `${value}` is a bound parameter, never spliced text. `append` asks for
+ *   the `EvaluationStore` service, a `SqlClient` under its own tag; `connect` is
+ *   the Layer that provides it. A D1 driver can provide the same client later
+ *   without `append` changing.
  * - **Layer lifecycle**: the connection opens when the layer is built and closes
  *   when its scope ends, so there is no `conn.close()` to forget.
  * - **Errors as values**: a `SqlError` carries a `reason` (`UniqueViolation`,
@@ -29,7 +30,7 @@
  *   back as a `DateTime.Utc` and `supersedes` as an `Option`.
  */
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { DateTime, Effect, FileSystem, Layer, Option, Path, Schema, String as Str } from "effect"
+import { Context, DateTime, Effect, FileSystem, Layer, Option, Path, Schema, String as Str } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import { SqlClient, type SqlError, SqlSchema } from "effect/sql"
 import { createHash } from "node:crypto"
@@ -142,7 +143,7 @@ const isDirectory = (fs: FileSystem.FileSystem, path: string) =>
   fs.stat(path).pipe(Effect.map((info) => info.type === "Directory"), Effect.orElseSucceed(() => false))
 
 /** Whether `path` is a file; a path that cannot be read is not one. */
-const isFile = (fs: FileSystem.FileSystem, path: string) =>
+export const isFile = (fs: FileSystem.FileSystem, path: string) =>
   fs.stat(path).pipe(Effect.map((info) => info.type === "File"), Effect.orElseSucceed(() => false))
 
 /**
@@ -204,8 +205,29 @@ export const openStore = (controlsDir: string, name: string, schema: ReadonlyArr
     })
   )
 
+/**
+ * The writable evaluation store: the `SqlClient` of `controls/evaluations.sqlite`.
+ *
+ * Its own service rather than a bare `SqlClient`, so a command can hold this
+ * store and another one (the assessment input, the breach resolutions) at once
+ * without the two clients standing in for each other.
+ */
+export class EvaluationStore extends Context.Service<EvaluationStore, SqlClient.SqlClient>()("abos/EvaluationStore") {}
+
+/**
+ * The store in `controlsDir` as `service`: `openStore`'s client, under a tag of its own.
+ * The bare `SqlClient` stays inside the layer.
+ */
+export const storeLayer = <I>(
+  service: Context.Service<I, SqlClient.SqlClient>,
+  controlsDir: string,
+  name: string,
+  schema: ReadonlyArray<string>
+): Layer.Layer<I, RecordRefused | StorageError, FileSystem.FileSystem | Path.Path> =>
+  Layer.effect(service, SqlClient.SqlClient).pipe(Layer.provide(openStore(controlsDir, name, schema)))
+
 /** Open the evaluation store in `controlsDir`, creating its schema on first use (see `openStore`). */
-export const connect = (controlsDir: string): Connection => openStore(controlsDir, STORE, SCHEMA)
+export const connect = (controlsDir: string) => storeLayer(EvaluationStore, controlsDir, STORE, SCHEMA)
 
 /** The SHA-256 of `file`'s bytes, as lowercase hex. */
 export const sha256File = Effect.fn("Store.sha256File")(function*(file: string) {
@@ -239,7 +261,7 @@ export const evidenceReference = Effect.fn("Store.evidenceReference")(function*(
 })
 
 /** Whether a failed write broke a constraint (the user's mistake) rather than the database. */
-const isConstraint = (error: SqlError.SqlError): boolean =>
+export const isConstraint = (error: SqlError.SqlError): boolean =>
   error.reason._tag === "UniqueViolation" || error.reason._tag === "ConstraintError"
 
 /** Refuse a correction of a row that does not exist, or of another run. */
@@ -270,7 +292,7 @@ const checkSupersedes = Effect.fn("Store.checkSupersedes")(function*(sql: SqlCli
  * the write lock for a transaction on a writable connection.)
  */
 export const append = Effect.fn("Store.append")(function*(evaluation: Evaluation, recordedAt: DateTime.Utc) {
-  const sql = yield* SqlClient.SqlClient
+  const sql = yield* EvaluationStore
   const e = evaluation
   const write = Effect.gen(function*() {
     yield* checkSupersedes(sql, e)
