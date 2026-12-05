@@ -195,8 +195,8 @@ export const assessmentRuns = (
   grace: number
 ): ReadonlyArray<Run> => {
   const before = Option.getOrElse(control.runWorkingDaysBefore, () => 0)
-  return [...dueDates]
-    .sort(byDueThenPeriod)
+  return dueDates
+    .toSorted(byDueThenPeriod)
     .filter((due) => due.control === control.id)
     .map((due) => makeRun(control.id, due.period, due.dueOn, before, grace, yearOf(due.dueOn)))
     .filter((run) => counts(control, run))
@@ -327,7 +327,7 @@ export const shownYears = (
   const open = new Set(statuses.filter(outstanding).map((s) => s.run.year))
   for (const i of indicators) for (const b of i.breaches) if (Option.isNone(b.resolution)) open.add(b.year)
   const thisYear = yearOf(asOf)
-  return [...new Set([...[...open].filter((y) => y < thisYear), thisYear])].sort((a, b) => a - b)
+  return [...new Set([...[...open].filter((y) => y < thisYear), thisYear])].toSorted((a, b) => a - b)
 }
 
 /** The snapshot of every control of `entity` as of `asOf`. Reads the three stores; creates nothing. */
@@ -362,6 +362,6 @@ export const entityReport = Effect.fn("Status.entityReport")(
 
 /** The snapshot of every entity that declares a control, by entity code. */
 export const report = Effect.fn("Status.report")(function*(register: Register.Register, dataRoot: string, asOf: IsoDate) {
-  const entities = [...new Set([...register.controls.values()].map((c) => c.entity))].sort()
+  const entities = [...new Set([...register.controls.values()].map((c) => c.entity))].toSorted()
   return yield* Effect.forEach(entities, (e) => entityReport(e, register, dataRoot, asOf))
 })

@@ -16,4 +16,9 @@ jobs:
       # because it needs pnpm on PATH before Corepack can provide it.
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      # Known vulnerabilities in the locked dependencies, development ones included:
+      # they run in CI. Moderate and above fail the build.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level moderate
+      # Typecheck, lint (oxlint, type-aware), tests.
       - run: pnpm check

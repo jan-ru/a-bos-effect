@@ -26,13 +26,16 @@ export interface Setup {
   readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>
 }
 
+/** One console line, as the real console prints its arguments: a log's annotations are an object. */
+const join = (args: ReadonlyArray<unknown>) => args.map((a) => (typeof a === "string" ? a : inspect(a))).join(" ")
+const drop = () => {}
+/** The lines as printed: each ending in a newline. */
+const text = (lines: ReadonlyArray<string>) => lines.map((l) => `${l}\n`).join("")
+
 /** A Console that keeps what `log` and `error` print, and drops the rest. */
 const capture = () => {
   const out: Array<string> = []
   const err: Array<string> = []
-  // As the real console prints them: a log's annotations are an object.
-  const join = (args: ReadonlyArray<unknown>) => args.map((a) => (typeof a === "string" ? a : inspect(a))).join(" ")
-  const drop = () => {}
   const console: Console.Console = {
     assert: drop,
     clear: drop,
@@ -54,7 +57,6 @@ const capture = () => {
     trace: drop,
     warn: drop
   }
-  const text = (lines: ReadonlyArray<string>) => lines.map((l) => `${l}\n`).join("")
   return { console, read: () => ({ out: text(out), err: text(err) }) }
 }
 

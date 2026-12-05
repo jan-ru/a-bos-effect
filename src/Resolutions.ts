@@ -20,7 +20,7 @@
  * The third store, after the evaluation store and the assessment input: its own
  * service, `ResolutionStore`, built by `Store.storeLayer` like the others.
  */
-import { Context, DateTime, Effect, FileSystem, Path, Schema } from "effect"
+import { Context, type DateTime, Effect, FileSystem, Path, Schema } from "effect"
 import { SqlClient, SqlSchema } from "effect/sql"
 import { RecordRefused, StorageError } from "./Errors.js"
 import * as Store from "./Store.js"
