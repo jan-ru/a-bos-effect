@@ -1,9 +1,9 @@
 /**
- * The `abos` command (ADR-118). Port of `a-bos/src/abos/cli.py`, part 1:
- * `abos controls record` and `abos controls status`.
+ * The `abos` command (ADR-118). Port of `a-bos/src/abos/cli.py`.
  *
- * `abos controls record` is a write command (ADR-077): it prints one line naming
- * the row it wrote.
+ * `abos controls record`, `abos assessments record|correct` and `abos indicators
+ * resolve|correct` are write commands (ADR-077): each prints one line naming the
+ * row it wrote.
  *
  * `abos controls status` is a read command with `--format text|json`. Its answer
  * is "no", exit 3 with the full report kept in the envelope (ADR-077 §3 point 2),
@@ -32,8 +32,10 @@
 import { Cause, Config, Console, Data, DateTime, Effect, Logger, Option, Path } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { fileURLToPath } from "node:url"
+import * as Assessments from "./Assessments.js"
 import { ConfigError, RecordRefused, StorageError } from "./Errors.js"
 import * as Register from "./Register.js"
+import * as Resolutions from "./Resolutions.js"
 import * as Status from "./Status.js"
 import * as Store from "./Store.js"
 import * as View from "./View.js"
@@ -275,6 +277,144 @@ const status = Command.make("status", {
     Command.withDescription("Report a snapshot: each run by year, whether it was evaluated in time, and each KCI.")
   )
 
+// --- abos assessments record|correct ---
+
+/** The assessment-triggered control `controlId`, and its client's controls directory. */
+const assessmentStore = (controlId: string) =>
+  Effect.gen(function*() {
+    const found = yield* Register.find(yield* loadRegister, controlId)
+    if (!Option.contains(found.trigger, Register.ASSESSMENT_TRIGGER)) {
+      return yield* new RecordRefused({ message: "the control is not scheduled by assessments", control: controlId })
+    }
+    return [found, yield* controlsDirectoryOf(found.entity)] as const
+  })
+
+const paymentCheck = Argument.String("control").pipe(
+  Argument.withDescription("The payment check the assessment schedules, e.g. telco.tax-payment-check.vpb.")
+)
+
+const recordAssessment = Command.make("record", {
+  control: paymentCheck,
+  assessment: Argument.String("assessment").pipe(Argument.withDescription("The number on the assessment.")),
+  dueOn: dateFlag("due-on").pipe(
+    Flag.withDescription("A payment due date; repeat for each instalment, first to last."),
+    Flag.atLeast(1)
+  ),
+  receivedOn: dateFlag("received-on").pipe(Flag.withDescription("The date the assessment was received."))
+}, (args) =>
+  Effect.gen(function*() {
+    const [found, controlsDir] = yield* assessmentStore(args.control)
+    const rows = yield* Assessments.record({
+      entity: found.entity,
+      control: args.control,
+      assessment: args.assessment,
+      dueDates: args.dueOn,
+      receivedOn: args.receivedOn,
+      recordedAt: yield* DateTime.now
+    }).pipe(Effect.provide(Assessments.connect(controlsDir)))
+    yield* Console.log(
+      `recorded ${rows.length} due date(s) of assessment ${args.assessment}: rows ${rows[0]}-${rows[rows.length - 1]}`
+    )
+  })).pipe(
+    Command.withDescription(
+      "Record an assessment's payment due dates, one per instalment, in order: pass --due-on once per instalment."
+    )
+  )
+
+const correctAssessment = Command.make("correct", {
+  control: paymentCheck,
+  row: Argument.Int("row").pipe(Argument.withDescription("The row id of the due date being corrected.")),
+  dueOn: dateFlag("due-on").pipe(Flag.withDescription("The corrected payment due date."))
+}, (args) =>
+  Effect.gen(function*() {
+    const [, controlsDir] = yield* assessmentStore(args.control)
+    const row = yield* Assessments.correct({ supersedes: args.row, dueOn: args.dueOn, recordedAt: yield* DateTime.now })
+      .pipe(Effect.provide(Assessments.connect(controlsDir)))
+    yield* Console.log(`recorded due date ${row}, correcting row ${args.row}`)
+  })).pipe(Command.withDescription("Record a corrected due date for the instalment of an earlier row."))
+
+// --- abos indicators resolve|correct ---
+
+/**
+ * The breach of `control` in `period` under `indicator` today, if it may be resolved.
+ *
+ * Fails with `RecordRefused` if the indicator does not watch the control, the run
+ * is not a breach today, or it is still missing (ADR-119 §4 (a), R-IND-8).
+ */
+const breachToResolve = (register: Register.Register, indicator: Register.Indicator, control: string, period: string) =>
+  Effect.gen(function*() {
+    if (!indicator.controls.includes(control)) {
+      return yield* new RecordRefused({ message: "the indicator does not watch that control", indicator: indicator.id, control })
+    }
+    const report = yield* Status.entityReport(indicator.entity, register, yield* dataRoot, yield* today)
+    const verdict = report.indicators.find((i) => i.id === indicator.id)
+    const found = verdict?.breaches.find((b) => b.control === control && b.period === period)
+    if (found === undefined) {
+      return yield* new RecordRefused({ message: "that run is not a breach today: it is on time, or not yet due", control, period })
+    }
+    if (found.state === "missing") {
+      return yield* new RecordRefused({ message: "that run is still missing: record its evaluation first, even late", control, period })
+    }
+    return found
+  })
+
+/** The role that resolves `indicator`'s breaches, and its client's controls directory. */
+const resolutionStore = (indicator: Register.Indicator) =>
+  Effect.gen(function*() {
+    if (Option.isNone(indicator.escalateTo)) {
+      return yield* new RecordRefused({ message: "the indicator names no escalate_to role", indicator: indicator.id })
+    }
+    return [indicator.escalateTo.value, yield* controlsDirectoryOf(indicator.entity)] as const
+  })
+
+const indicatorId = Argument.String("indicator").pipe(
+  Argument.withDescription("The [[indicator]] id, e.g. telco.tax-checks-on-time.")
+)
+
+const resolve = Command.make("resolve", {
+  indicator: indicatorId,
+  control: Argument.String("control").pipe(Argument.withDescription("The watched control whose run was late.")),
+  period: Argument.String("period").pipe(Argument.withDescription("The run's period, e.g. 2026-11 or 2026-Q4.")),
+  note: Flag.String("note").pipe(Flag.withDescription("What was done about the breach."))
+}, (args) =>
+  Effect.gen(function*() {
+    const register = yield* loadRegister
+    const found = yield* Register.findIndicator(register, args.indicator)
+    const [role, controlsDir] = yield* resolutionStore(found)
+    yield* breachToResolve(register, found, args.control, args.period)
+    const row = yield* Resolutions.record({
+      entity: found.entity,
+      indicator: args.indicator,
+      control: args.control,
+      period: args.period,
+      resolvedBy: role,
+      note: args.note,
+      recordedAt: yield* DateTime.now
+    }).pipe(Effect.provide(Resolutions.connect(controlsDir)))
+    yield* Console.log(`recorded resolution ${row}: ${args.control} ${args.period} under ${args.indicator}`)
+  })).pipe(
+    Command.withDescription(
+      "Record that a late run's breach was dealt with, ending it from now on (ADR-119 §4). A missing run is recorded first."
+    )
+  )
+
+const correctResolution = Command.make("correct", {
+  indicator: indicatorId,
+  row: Argument.Int("row").pipe(Argument.withDescription("The row id of the resolution being corrected.")),
+  note: Flag.String("note").pipe(Flag.withDescription("The corrected note."))
+}, (args) =>
+  Effect.gen(function*() {
+    const found = yield* Register.findIndicator(yield* loadRegister, args.indicator)
+    const [, controlsDir] = yield* resolutionStore(found)
+    const row = yield* Resolutions.correct({
+      indicator: args.indicator,
+      supersedes: args.row,
+      note: args.note,
+      recordedAt: yield* DateTime.now
+    }).pipe(Effect.provide(Resolutions.connect(controlsDir)))
+    yield* Console.log(`recorded resolution ${row}, correcting row ${args.row}`)
+  })).pipe(Command.withDescription("Record a corrected note for an earlier resolution; the breach stays resolved."))
+
 // --- The command tree, and the one boundary. ---
 
 const controls = Command.make("controls").pipe(
@@ -282,9 +422,19 @@ const controls = Command.make("controls").pipe(
   Command.withSubcommands([record, status])
 )
 
+const assessments = Command.make("assessments").pipe(
+  Command.withDescription("Record the due dates on tax assessments (ADR-117 §4)."),
+  Command.withSubcommands([recordAssessment, correctAssessment])
+)
+
+const indicators = Command.make("indicators").pipe(
+  Command.withDescription("Resolve KCI breaches (ADR-119)."),
+  Command.withSubcommands([resolve, correctResolution])
+)
+
 export const abos = Command.make("abos").pipe(
   Command.withDescription("a-bos governance: control evaluations (ADR-115, ADR-118)."),
-  Command.withSubcommands([controls])
+  Command.withSubcommands([controls, assessments, indicators])
 )
 
 /** The exit code for a failed command, having told the user in the contract's shape. */

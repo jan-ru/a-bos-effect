@@ -12,7 +12,7 @@ the same answers.
 
 | Phase | What | Learns |
 |---|---|---|
-| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI (`controls record` ✅, `controls status` ✅; `assessments`, `indicators` next) | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
+| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI ✅ | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Effect UI | a status/KCI and risk dashboard, with an Effect RPC or HttpApi backend | Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
@@ -27,9 +27,9 @@ The PDF report (reportlab) is out of scope.
 | `src/Errors.ts` | `abos/failures.py`, `errors.ConfigError` | `Schema.TaggedError` instead of `AppError` subclasses |
 | `src/Register.ts` | `abos/register.py` | Schema decoding, `FileSystem` service, `PolicyRegister` service + Layer, `Option` for `None` |
 | `src/Store.ts` | `abos/store.py` | `effect/sql` on `node:sqlite` via `@effect/sql-sqlite-node`; `connect` is a Layer providing `EvaluationStore`, a `SqlClient` under its own tag; `SqlError.reason` maps to `RecordRefused` or `StorageError`, so no `SqlError` leaves the module; rows decoded with `SqlSchema` into `DateTime.Utc` and `Option` |
-| `src/Assessments.ts` | `abos/assessments.py` | a second store, `AssessmentStore`, built by the same `Store.storeLayer`; a command can hold both stores at once. The `assessments` CLI tests come with the CLI |
+| `src/Assessments.ts` | `abos/assessments.py` | a second store, `AssessmentStore`, built by the same `Store.storeLayer`; a command can hold both stores at once |
 | `src/Resolutions.ts` | `abos/resolutions.py` | the third store, `ResolutionStore`; a correction replaces the note and keeps the breach and when it ended |
-| `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only rehashing evidence and reading the three stores into a report are Effects. The `controls status` CLI tests come with the CLI |
+| `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only rehashing evidence and reading the three stores into a report are Effects |
 | `src/Risks.ts` | `abos/risks.py` | plain functions over the loaded register, which now also decodes risks, risk assessments and scales; Python reads them from the parsed TOML |
 | `src/View.ts` | `abos/view.py` | the report as text, and as JSON data keeping Python's snake_case keys, with `Option` as `null` |
 | `src/Cli.ts`, `src/bin.ts` | `abos/cli.py`, `errors`, `app_config.cli_boundary` | `effect/cli` commands; `main` is the one boundary and returns the exit code (ADR-077). Settings come from the `ConfigProvider`, the time from the `Clock`, output from the `Console`, so tests provide them instead of monkeypatching. `FT_DATA_DIR` is required; `ABOS_REGISTER` defaults to the fixture register |
