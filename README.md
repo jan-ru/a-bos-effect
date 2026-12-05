@@ -12,7 +12,7 @@ the same answers.
 
 | Phase | What | Learns |
 |---|---|---|
-| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
+| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI (`controls record` ✅, `controls status` ✅; `assessments`, `indicators` next) | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Effect UI | a status/KCI and risk dashboard, with an Effect RPC or HttpApi backend | Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
@@ -32,6 +32,7 @@ The PDF report (reportlab) is out of scope.
 | `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only rehashing evidence and reading the three stores into a report are Effects. The `controls status` CLI tests come with the CLI |
 | `src/Risks.ts` | `abos/risks.py` | plain functions over the loaded register, which now also decodes risks, risk assessments and scales; Python reads them from the parsed TOML |
 | `src/View.ts` | `abos/view.py` | the report as text, and as JSON data keeping Python's snake_case keys, with `Option` as `null` |
+| `src/Cli.ts`, `src/bin.ts` | `abos/cli.py`, `errors`, `app_config.cli_boundary` | `effect/cli` commands; `main` is the one boundary and returns the exit code (ADR-077). Settings come from the `ConfigProvider`, the time from the `Clock`, output from the `Console`, so tests provide them instead of monkeypatching. `FT_DATA_DIR` is required; `ABOS_REGISTER` defaults to the fixture register |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
 
@@ -41,6 +42,9 @@ The PDF report (reportlab) is out of scope.
 pnpm install --frozen-lockfile
 pnpm check         # tsc --noEmit, then vitest
 pnpm test          # tests only
+pnpm build         # compile src/ to dist/
+
+FT_DATA_DIR=/path/to/data pnpm abos controls status --format json
 ```
 
 The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
