@@ -56,8 +56,30 @@ const LocalDate = Schema.instanceOf(TomlDate).check(
 const RawControl = Schema.Struct({
   id: Schema.String,
   entity: Schema.String,
+  /** The `[[risk]]` the control treats. */
+  risk: Schema.optionalKey(Schema.String),
   schedule: Schema.optionalKey(RawSchedule),
   linked_on: Schema.optionalKey(LocalDate)
+})
+
+const RawRisk = Schema.Struct({
+  id: Schema.String,
+  entity: Schema.String,
+  tax: Schema.optionalKey(Schema.String),
+  statement: Schema.optionalKey(Schema.String)
+})
+
+/** A risk `[[assessment]]` (ADR-0007): not a tax assessment, whose due dates `Assessments` records. */
+const RawRiskAssessment = Schema.Struct({
+  risk: Schema.String,
+  basis: Schema.String,
+  level: Schema.Int,
+  assessed_on: Schema.optionalKey(LocalDate)
+})
+
+/** `[scale.<ENTITY>]`: the names of the levels its assessments use. */
+const RawScale = Schema.Struct({
+  levels: Schema.optionalKey(Schema.Array(Schema.Struct({ level: Schema.Int, name: Schema.optionalKey(Schema.String) })))
 })
 
 const RawIndicator = Schema.Struct({
@@ -70,7 +92,10 @@ const RawIndicator = Schema.Struct({
 
 const RawRegister = Schema.Struct({
   control: Schema.optionalKey(Schema.Array(RawControl)),
-  indicator: Schema.optionalKey(Schema.Array(RawIndicator))
+  indicator: Schema.optionalKey(Schema.Array(RawIndicator)),
+  risk: Schema.optionalKey(Schema.Array(RawRisk)),
+  assessment: Schema.optionalKey(Schema.Array(RawRiskAssessment)),
+  scale: Schema.optionalKey(Schema.Record(Schema.String, RawScale))
 })
 
 // --- The domain types. ---
@@ -87,6 +112,26 @@ export interface Control {
   readonly runWorkingDaysBefore: Option.Option<number>
   /** When the control was linked (`YYYY-MM-DD`): no run is due before it. */
   readonly linkedOn: Option.Option<string>
+  /** The risk the control treats. */
+  readonly risk: Option.Option<string>
+}
+
+/** A `[[risk]]` entry, as far as the risk ratings need it. */
+export interface Risk {
+  readonly id: string
+  readonly entity: string
+  readonly tax: Option.Option<string>
+  readonly statement: string
+}
+
+/** A risk `[[assessment]]`: one rating of one risk, gross or net. */
+export interface RiskAssessment {
+  readonly risk: string
+  /** `gross` or `net`. */
+  readonly basis: string
+  readonly level: number
+  /** `YYYY-MM-DD`. */
+  readonly assessedOn: Option.Option<string>
 }
 
 /** An `[[indicator]]` entry: the controls it watches and its grace (ADR-114, ADR-117). */
@@ -99,11 +144,18 @@ export interface Indicator {
   readonly escalateTo: Option.Option<string>
 }
 
-/** The loaded register: controls by id, indicators in declaration order. */
+/** The loaded register: controls by id; indicators, risks and risk assessments in declaration order. */
 export interface Register {
   readonly controls: ReadonlyMap<string, Control>
   readonly indicators: ReadonlyArray<Indicator>
+  readonly risks: ReadonlyArray<Risk>
+  readonly riskAssessments: ReadonlyArray<RiskAssessment>
+  /** Per entity, the name of each level of its `[scale]`. */
+  readonly scales: ReadonlyMap<string, ReadonlyMap<number, string>>
 }
+
+/** A TOML local date as `YYYY-MM-DD`. */
+const isoDate = (d: TomlDate): string => d.toISOString().slice(0, 10)
 
 const toControl = (raw: typeof RawControl.Type): Control => ({
   id: raw.id,
@@ -112,8 +164,31 @@ const toControl = (raw: typeof RawControl.Type): Control => ({
   trigger: Option.fromNullishOr(raw.schedule?.trigger),
   deadlineMonthsAfter: Option.fromNullishOr(raw.schedule?.deadline_months_after),
   runWorkingDaysBefore: Option.fromNullishOr(raw.schedule?.run_working_days_before),
-  linkedOn: Option.map(Option.fromNullishOr(raw.linked_on), (d) => d.toISOString().slice(0, 10))
+  linkedOn: Option.map(Option.fromNullishOr(raw.linked_on), isoDate),
+  risk: Option.fromNullishOr(raw.risk)
 })
+
+const toRisk = (raw: typeof RawRisk.Type): Risk => ({
+  id: raw.id,
+  entity: raw.entity,
+  tax: Option.fromNullishOr(raw.tax),
+  statement: raw.statement ?? ""
+})
+
+const toRiskAssessment = (raw: typeof RawRiskAssessment.Type): RiskAssessment => ({
+  risk: raw.risk,
+  basis: raw.basis,
+  level: raw.level,
+  assessedOn: Option.map(Option.fromNullishOr(raw.assessed_on), isoDate)
+})
+
+const toScales = (raw: typeof RawRegister.Type["scale"]): ReadonlyMap<string, ReadonlyMap<number, string>> =>
+  new Map(
+    Object.entries(raw ?? {}).map(([entity, scale]) => [
+      entity,
+      new Map((scale.levels ?? []).map((l) => [l.level, l.name ?? ""]))
+    ])
+  )
 
 const toIndicator = (raw: typeof RawIndicator.Type): Indicator => ({
   id: raw.id,
@@ -183,7 +258,10 @@ export const load = Effect.fn("Register.load")(function*(path: string) {
   if (problem !== undefined) return yield* refuse(`the policy register is inconsistent: ${problem}`)
   return {
     controls: new Map((raw.control ?? []).map((c) => [c.id, toControl(c)])),
-    indicators: (raw.indicator ?? []).map(toIndicator)
+    indicators: (raw.indicator ?? []).map(toIndicator),
+    risks: (raw.risk ?? []).map(toRisk),
+    riskAssessments: (raw.assessment ?? []).map(toRiskAssessment),
+    scales: toScales(raw.scale)
   } satisfies Register
 })
 

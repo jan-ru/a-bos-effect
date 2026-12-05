@@ -12,7 +12,7 @@ the same answers.
 
 | Phase | What | Learns |
 |---|---|---|
-| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
+| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Effect UI | a status/KCI and risk dashboard, with an Effect RPC or HttpApi backend | Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
@@ -30,6 +30,8 @@ The PDF report (reportlab) is out of scope.
 | `src/Assessments.ts` | `abos/assessments.py` | a second store, `AssessmentStore`, built by the same `Store.storeLayer`; a command can hold both stores at once. The `assessments` CLI tests come with the CLI |
 | `src/Resolutions.ts` | `abos/resolutions.py` | the third store, `ResolutionStore`; a correction replaces the note and keeps the breach and when it ended |
 | `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only rehashing evidence and reading the three stores into a report are Effects. The `controls status` CLI tests come with the CLI |
+| `src/Risks.ts` | `abos/risks.py` | plain functions over the loaded register, which now also decodes risks, risk assessments and scales; Python reads them from the parsed TOML |
+| `src/View.ts` | `abos/view.py` | the report as text, and as JSON data keeping Python's snake_case keys, with `Option` as `null` |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
 

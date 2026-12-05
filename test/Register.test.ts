@@ -27,7 +27,8 @@ const control = (period: Register.Period | undefined): Register.Control => ({
   trigger: period === undefined ? Option.some("t") : Option.none(),
   deadlineMonthsAfter: Option.none(),
   runWorkingDaysBefore: Option.none(),
-  linkedOn: Option.none()
+  linkedOn: Option.none(),
+  risk: Option.none()
 })
 
 describe("the real register (ADR-118)", () => {
