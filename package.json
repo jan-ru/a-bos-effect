@@ -2,7 +2,7 @@
   "name": "a-bos-effect",
   "version": "0.1.0",
   "private": true,
-  "description": "A learning port of finance-tools' a-bos to Effect, Foldkit and Alchemy",
+  "description": "A learning port of finance-tools' a-bos to Effect, Effect UI and Alchemy",
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
