@@ -12,7 +12,7 @@ the same answers.
 
 | Phase | What | Learns |
 |---|---|---|
-| 1. Effect core | register ✅, workdays ✅, store ✅, assessments, resolutions, status, risks, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
+| 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions, status, risks, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Effect UI | a status/KCI and risk dashboard, with an Effect RPC or HttpApi backend | Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
@@ -26,7 +26,8 @@ The PDF report (reportlab) is out of scope.
 | `src/Workdays.ts` | `abos/workdays.py` | plain TypeScript: pure date arithmetic needs no Effect |
 | `src/Errors.ts` | `abos/failures.py`, `errors.ConfigError` | `Schema.TaggedError` instead of `AppError` subclasses |
 | `src/Register.ts` | `abos/register.py` | Schema decoding, `FileSystem` service, `PolicyRegister` service + Layer, `Option` for `None` |
-| `src/Store.ts` | `abos/store.py` | `effect/sql` on `node:sqlite` via `@effect/sql-sqlite-node`; `connect` is a Layer providing `SqlClient`; `SqlError.reason` maps to `RecordRefused` or `StorageError`, so no `SqlError` leaves the module; rows decoded with `SqlSchema` into `DateTime.Utc` and `Option` |
+| `src/Store.ts` | `abos/store.py` | `effect/sql` on `node:sqlite` via `@effect/sql-sqlite-node`; `connect` is a Layer providing `EvaluationStore`, a `SqlClient` under its own tag; `SqlError.reason` maps to `RecordRefused` or `StorageError`, so no `SqlError` leaves the module; rows decoded with `SqlSchema` into `DateTime.Utc` and `Option` |
+| `src/Assessments.ts` | `abos/assessments.py` | a second store, `AssessmentStore`, built by the same `Store.storeLayer`; a command can hold both stores at once. The `assessments` CLI tests come with the CLI |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
 

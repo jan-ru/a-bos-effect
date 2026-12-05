@@ -25,6 +25,8 @@ export class RecordRefused extends Schema.TaggedError<RecordRefused>()("RecordRe
   control: Schema.optionalKey(Schema.String),
   indicator: Schema.optionalKey(Schema.String),
   period: Schema.optionalKey(Schema.String),
+  /** The number on the tax assessment the request named. */
+  assessment: Schema.optionalKey(Schema.String),
   /** A directory the request named. */
   path: Schema.optionalKey(Schema.String),
   /** The evidence file the request named. */
