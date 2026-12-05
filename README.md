@@ -26,7 +26,7 @@ The PDF report (reportlab) is out of scope.
 | `src/Workdays.ts` | `abos/workdays.py` | plain TypeScript: pure date arithmetic needs no Effect |
 | `src/Errors.ts` | `abos/failures.py`, `errors.ConfigError` | `Schema.TaggedError` instead of `AppError` subclasses |
 | `src/Register.ts` | `abos/register.py` | Schema decoding, `FileSystem` service, `PolicyRegister` service + Layer, `Option` for `None` |
-| `src/Store.ts` | `abos/store.py` | `effect/sql` on `node:sqlite` via `@effect/sql-sqlite-node`; `connect` is a Layer providing `SqlClient`; integrity errors matched on `SqlError.reason` |
+| `src/Store.ts` | `abos/store.py` | `effect/sql` on `node:sqlite` via `@effect/sql-sqlite-node`; `connect` is a Layer providing `SqlClient`; `SqlError.reason` maps to `RecordRefused` or `StorageError`, so no `SqlError` leaves the module; rows decoded with `SqlSchema` into `DateTime.Utc` and `Option` |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
 

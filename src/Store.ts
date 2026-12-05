@@ -21,13 +21,17 @@
  *   can provide the same service later without these functions changing.
  * - **Layer lifecycle**: the connection opens when the layer is built and closes
  *   when its scope ends, so there is no `conn.close()` to forget.
- * - **`SqlError.reason`**: the driver classifies SQLite's failures, so the
- *   `IntegrityError` → `RecordRefused` mapping matches on a tag, not a message.
- * - **Schema** decodes rows read back, so a malformed store fails loudly.
+ * - **Errors as values**: a `SqlError` carries a `reason` (`UniqueViolation`,
+ *   `ConstraintError`, ...), so `append` turns a constraint failure into
+ *   `RecordRefused` and anything else into `StorageError` by matching on a tag,
+ *   not a message. No `SqlError` leaves this module.
+ * - **SqlSchema + Schema**: rows read back are decoded, so `recordedAt` comes
+ *   back as a `DateTime.Utc` and `supersedes` as an `Option`.
  */
 import { SqliteClient } from "@effect/sql-sqlite-node"
-import { Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
-import { SqlClient, type SqlError } from "effect/sql"
+import { DateTime, Effect, FileSystem, Layer, Option, Path, Schema, String as Str } from "effect"
+import * as Reactivity from "effect/reactivity/Reactivity"
+import { SqlClient, type SqlError, SqlSchema } from "effect/sql"
 import { createHash } from "node:crypto"
 import { join } from "node:path"
 import { RecordRefused, StorageError } from "./Errors.js"
@@ -37,7 +41,8 @@ import type { IsoDate } from "./Workdays.js"
  * ADR-115 §2, verbatim but for `IF NOT EXISTS`, so opening a store is idempotent.
  *
  * One statement per entry: `node:sqlite` prepares one statement at a time, where
- * Python's `executescript` took the whole script.
+ * Python's `executescript` took the whole script, and the triggers have a `;`
+ * inside them, so the script cannot simply be split on `;`.
  */
 export const SCHEMA: ReadonlyArray<string> = [
   `CREATE TABLE IF NOT EXISTS evaluation (
@@ -69,67 +74,67 @@ export const CONTROLS = "controls"
 export const EVIDENCE = "evidence"
 export const STORE = "evaluations.sqlite"
 
-/** One `ControlEvaluated` event, as recorded. */
-export interface Evaluation {
-  readonly entity: string
-  readonly control: string
-  readonly period: string
-  readonly dueOn: IsoDate
-  readonly evaluatedOn: IsoDate
-  readonly result: "pass" | "fail"
+/**
+ * One `ControlEvaluated` event, as recorded. A Schema, so the CLI can decode its
+ * input with it later. The optional fields are Python's `None` defaults.
+ */
+export const Evaluation = Schema.Struct({
+  entity: Schema.String,
+  control: Schema.String,
+  period: Schema.String,
+  dueOn: Schema.String,
+  evaluatedOn: Schema.String,
+  result: Schema.Literals(["pass", "fail"]),
   /** Relative to the client's `controls/` directory, POSIX form. */
-  readonly evidencePath: string
-  readonly evidenceSha256: string
-  readonly performedBy: string
-  readonly accessBy: Option.Option<string>
-  readonly note: Option.Option<string>
+  evidencePath: Schema.String,
+  evidenceSha256: Schema.String,
+  performedBy: Schema.String,
+  accessBy: Schema.optionalKey(Schema.String),
+  note: Schema.optionalKey(Schema.String),
   /** The id of the row this one corrects. */
-  readonly supersedes: Option.Option<number>
-}
+  supersedes: Schema.optionalKey(Schema.Int)
+})
+export type Evaluation = typeof Evaluation.Type
 
 /** A recorded evaluation, as the status command reads it back. */
-export interface Row {
-  readonly id: number
-  readonly control: string
-  readonly period: string
-  readonly result: string
-  readonly evidencePath: string
-  readonly evidenceSha256: string
-  readonly recordedAt: Date
-  readonly supersedes: Option.Option<number>
-}
+export const Row = Schema.Struct({
+  id: Schema.Int,
+  control: Schema.String,
+  period: Schema.String,
+  result: Schema.String,
+  evidencePath: Schema.String,
+  evidenceSha256: Schema.String,
+  /** Stored as ISO text; decoded to a `DateTime.Utc`. */
+  recordedAt: Schema.DateTimeUtcFromString,
+  /** `NULL` for an original; decoded to an `Option`. */
+  supersedes: Schema.OptionFromNullOr(Schema.Int)
+})
+export type Row = typeof Row.Type
 
 /** The client's `controls/` directory, which holds the store and the evidence. */
 export const controlsDirectory = (clientRoot: string): string => join(clientRoot, CONTROLS)
 
-const AMSTERDAM = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Amsterdam",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit"
-})
+export const AMSTERDAM = "Europe/Amsterdam"
 
 /**
  * Whether a row recorded at `recordedAt` exists in a snapshot as of `asOf` (#2014).
  *
  * The snapshot holds every row recorded on or before `asOf`, as a date in
  * Amsterdam, so a report for a past date gives the same answer when it is run
- * again later. (`en-CA` formats a date as `YYYY-MM-DD`, so the comparison is a
- * string comparison of ISO dates.)
+ * again later.
  */
-export const recordedBy = (recordedAt: Date, asOf: IsoDate): boolean => AMSTERDAM.format(recordedAt) <= asOf
+export const recordedBy = (recordedAt: DateTime.DateTime, asOf: IsoDate): boolean =>
+  DateTime.formatIsoDate(DateTime.setZoneNamedUnsafe(recordedAt, AMSTERDAM)) <= asOf
 
 /**
- * `date` as Python's `datetime.isoformat()` writes an aware UTC datetime:
- * `2026-11-26T09:00:00+00:00`, with microseconds only when there are any.
- *
- * A JavaScript `Date` is an instant without an offset, so it is always written
- * in UTC; Python keeps the offset it was given. Both read back as the same instant.
+ * `at` as Python's `datetime.isoformat()` writes an aware UTC datetime:
+ * `2026-11-26T09:00:00+00:00`, with fractional seconds only when there are any,
+ * as microseconds. The Python store and this one then write the same text for
+ * the same instant.
  */
-export const isoformat = (date: Date): string => {
-  const ms = date.getUTCMilliseconds()
-  const fraction = ms === 0 ? "" : `.${String(ms).padStart(3, "0")}000`
-  return `${date.toISOString().slice(0, 19)}${fraction}+00:00`
+export const isoformat = (at: DateTime.Utc): string => {
+  const [whole, millis] = DateTime.formatIso(at).replace(/Z$/, "").split(".")
+  return `${whole}${millis !== undefined && millis !== "000" ? `.${millis}000` : ""}+00:00`
 }
 
 /** Whether `path` is a directory; a path that cannot be read is not one. */
@@ -139,6 +144,21 @@ const isDirectory = (fs: FileSystem.FileSystem, path: string) =>
 /** Whether `path` is a file; a path that cannot be read is not one. */
 const isFile = (fs: FileSystem.FileSystem, path: string) =>
   fs.stat(path).pipe(Effect.map((info) => info.type === "File"), Effect.orElseSucceed(() => false))
+
+/**
+ * A SQLite client for `config.filename` as a layer, failing with `StorageError`.
+ *
+ * `SqliteClient.layer` would fail with a `SqlError`; building the layer from
+ * `SqliteClient.make` lets the error be mapped before it leaves this module.
+ * The client is closed when the scope that built the layer ends.
+ */
+const sqlite = (config: SqliteClient.SqliteClientConfig): Layer.Layer<SqlClient.SqlClient, StorageError> =>
+  Layer.effect(
+    SqlClient.SqlClient,
+    SqliteClient.make(config).pipe(
+      Effect.mapError((cause) => new StorageError({ message: "the store cannot be opened", path: config.filename, cause }))
+    )
+  ).pipe(Layer.provide(Reactivity.layer))
 
 /** Turn foreign keys on for this connection, check that they are, and create `schema`. */
 const prepare = (file: string, schema: ReadonlyArray<string>) =>
@@ -150,21 +170,28 @@ const prepare = (file: string, schema: ReadonlyArray<string>) =>
       return yield* new StorageError({ message: "foreign keys could not be turned on", path: file })
     }
     for (const statement of schema) yield* sql.unsafe(statement)
-  })
+  }).pipe(
+    Effect.catchTag("SqlError", (cause) =>
+      Effect.fail(new StorageError({ message: "the store schema could not be created", path: file, cause })))
+  )
+
+/** A writable store as a layer: the SQLite client for one file, opened and prepared. */
+export type Connection = Layer.Layer<SqlClient.SqlClient, RecordRefused | StorageError, FileSystem.FileSystem | Path.Path>
 
 /**
  * Open the SQLite file `name` in `controlsDir` for writing, creating `schema` on first use.
  *
- * Shared by the evaluation store, the assessment input and the breach
+ * Shared by the evaluation store and, later, the assessment input and the breach
  * resolutions: foreign keys on for every connection, and the directory never made.
  *
  * WAL is off so the store stays one file, as Python writes it: WAL would add
- * `-wal` and `-shm` files beside it.
+ * `-wal` and `-shm` files beside it. The client holds a single connection, so
+ * the foreign-keys pragma holds for every statement that follows.
  *
  * Fails with `RecordRefused` if `controlsDir` does not exist, and with
- * `StorageError` if foreign keys cannot be turned on, which is not a user error.
+ * `StorageError` if the file cannot be opened or foreign keys cannot be turned on.
  */
-export const openStore = (controlsDir: string, name: string, schema: ReadonlyArray<string>) =>
+export const openStore = (controlsDir: string, name: string, schema: ReadonlyArray<string>): Connection =>
   Layer.unwrap(
     Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
@@ -173,14 +200,12 @@ export const openStore = (controlsDir: string, name: string, schema: ReadonlyArr
         return yield* new RecordRefused({ message: "the client has no controls directory", path: controlsDir })
       }
       const file = path.join(controlsDir, name)
-      return Layer.effectDiscard(prepare(file, schema)).pipe(
-        Layer.provideMerge(SqliteClient.layer({ filename: file, disableWAL: true }))
-      )
+      return Layer.provideMerge(Layer.effectDiscard(prepare(file, schema)), sqlite({ filename: file, disableWAL: true }))
     })
   )
 
 /** Open the evaluation store in `controlsDir`, creating its schema on first use (see `openStore`). */
-export const connect = (controlsDir: string) => openStore(controlsDir, STORE, SCHEMA)
+export const connect = (controlsDir: string): Connection => openStore(controlsDir, STORE, SCHEMA)
 
 /** The SHA-256 of `file`'s bytes, as lowercase hex. */
 export const sha256File = Effect.fn("Store.sha256File")(function*(file: string) {
@@ -193,144 +218,140 @@ export const sha256File = Effect.fn("Store.sha256File")(function*(file: string) 
  * `evidence` relative to `controlsDir`, in POSIX form, refusing a file outside its `evidence/`.
  *
  * Both paths are resolved through symlinks first, as Python's `Path.resolve()`
- * does, so a link cannot smuggle a file in from elsewhere.
+ * does, so a link inside `evidence/` that points outside it is refused too.
  *
  * Fails with `RecordRefused` if `evidence` is not a file under `<controlsDir>/evidence/`.
  */
 export const evidenceReference = Effect.fn("Store.evidenceReference")(function*(controlsDir: string, evidence: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const refused = new RecordRefused({
-    message: "the evidence is not a file under the client's controls/evidence/",
-    path: evidence
-  })
+  const refused = new RecordRefused({ message: "the evidence is not a file under the client's controls/evidence/", evidence })
   const real = (p: string) => fs.realPath(p).pipe(Effect.mapError(() => refused))
 
   const controls = yield* real(controlsDir)
   const root = yield* real(path.join(controlsDir, EVIDENCE))
   const resolved = yield* real(evidence)
   const inside = path.relative(root, resolved)
+  // `..` followed by a separator, not any name starting with `..`: `..x.png` is a file inside.
   const outside = inside === "" || inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)
   if (outside || !(yield* isFile(fs, resolved))) return yield* refused
   return path.relative(controls, resolved).split(path.sep).join("/")
 })
 
+/** Whether a failed write broke a constraint (the user's mistake) rather than the database. */
+const isConstraint = (error: SqlError.SqlError): boolean =>
+  error.reason._tag === "UniqueViolation" || error.reason._tag === "ConstraintError"
+
 /** Refuse a correction of a row that does not exist, or of another run. */
-const checkSupersedes = (sql: SqlClient.SqlClient, evaluation: Evaluation) =>
-  Effect.gen(function*() {
-    if (Option.isNone(evaluation.supersedes)) return
-    const id = evaluation.supersedes.value
-    const [row] = yield* sql<{ readonly control: string; readonly period: string }>`
-      SELECT control, period FROM evaluation WHERE id = ${id}`
-    if (row === undefined) {
-      return yield* new RecordRefused({ message: "the evaluation to correct does not exist", id })
-    }
-    if (row.control !== evaluation.control || row.period !== evaluation.period) {
-      return yield* new RecordRefused({
-        message: "a correction must be of the same control and period",
-        id,
-        corrects: `${row.control} ${row.period}`
-      })
-    }
-  })
+const checkSupersedes = Effect.fn("Store.checkSupersedes")(function*(sql: SqlClient.SqlClient, evaluation: Evaluation) {
+  const id = evaluation.supersedes
+  if (id === undefined) return
+  const [row] = yield* sql<{ readonly control: string; readonly period: string }>`
+    SELECT control, period FROM evaluation WHERE id = ${id}`
+  if (row === undefined) return yield* new RecordRefused({ message: "the evaluation to correct does not exist", id })
+  if (row.control !== evaluation.control || row.period !== evaluation.period) {
+    return yield* new RecordRefused({
+      message: "a correction must be of the same control and period",
+      id,
+      corrects: `${row.control} ${row.period}`
+    })
+  }
+})
 
 /**
  * Append `evaluation`, recorded at `recordedAt`, and return its row id.
  *
  * Fails with `RecordRefused` if it would be a second original of its run, a
- * second correction of a row, or a correction of another run.
+ * second correction of a row, or a correction of another run; with
+ * `StorageError` if the database fails for any other reason.
  *
  * Unlike Python, the check of `supersedes` and the insert run in one
- * transaction, so no other writer can slip in between them.
+ * transaction, so no other writer can slip in between them. (The driver takes
+ * the write lock for a transaction on a writable connection.)
  */
-export const append = Effect.fn("Store.append")(function*(evaluation: Evaluation, recordedAt: Date) {
+export const append = Effect.fn("Store.append")(function*(evaluation: Evaluation, recordedAt: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient
   const e = evaluation
-  const insert = Effect.gen(function*() {
+  const write = Effect.gen(function*() {
     yield* checkSupersedes(sql, e)
-    return yield* sql<{ readonly id: number }>`
-      INSERT INTO evaluation (event, entity, control, period, due_on, evaluated_on, result,
-        evidence_path, evidence_sha256, performed_by, access_by, note, recorded_at, supersedes)
-      VALUES ('ControlEvaluated', ${e.entity}, ${e.control}, ${e.period}, ${e.dueOn}, ${e.evaluatedOn},
-        ${e.result}, ${e.evidencePath}, ${e.evidenceSha256}, ${e.performedBy},
-        ${Option.getOrNull(e.accessBy)}, ${Option.getOrNull(e.note)}, ${isoformat(recordedAt)},
-        ${Option.getOrNull(e.supersedes)})
-      RETURNING id`
+    // `sql.insert` builds `(columns) VALUES (?, ...)` from the record.
+    const [row] = yield* sql<{ readonly id: number }>`INSERT INTO evaluation ${
+      sql.insert({
+        event: "ControlEvaluated",
+        entity: e.entity,
+        control: e.control,
+        period: e.period,
+        due_on: e.dueOn,
+        evaluated_on: e.evaluatedOn,
+        result: e.result,
+        evidence_path: e.evidencePath,
+        evidence_sha256: e.evidenceSha256,
+        performed_by: e.performedBy,
+        access_by: e.accessBy ?? null,
+        note: e.note ?? null,
+        recorded_at: isoformat(recordedAt),
+        supersedes: e.supersedes ?? null
+      })
+    } RETURNING id`
+    if (row === undefined) return yield* new StorageError({ message: "the insert returned no row id" })
+    return row.id
   })
 
-  const rows = yield* sql.withTransaction(insert).pipe(
-    Effect.catchTag("SqlError", (error): Effect.Effect<never, RecordRefused | SqlError.SqlError> =>
-      error.reason._tag === "UniqueViolation" || error.reason._tag === "ConstraintError"
-        ? Effect.fail(
-          new RecordRefused({
+  return yield* sql.withTransaction(write).pipe(
+    Effect.catchTag("SqlError", (error) =>
+      Effect.fail(
+        isConstraint(error)
+          ? new RecordRefused({
             message: "the run already has this evaluation: record a correction instead",
             control: e.control,
             period: e.period,
-            ...Option.match(e.supersedes, { onNone: () => ({}), onSome: (id) => ({ id }) })
+            ...(e.supersedes === undefined ? {} : { id: e.supersedes }),
+            cause: error
           })
-        )
-        : Effect.fail(error))
+          : new StorageError({ message: "the evaluation could not be written", cause: error })
+      ))
   )
-  const [row] = rows
-  if (row === undefined) {
-    return yield* new StorageError({ message: "the insert returned no row id", path: STORE })
-  }
-  return row.id
 })
 
-/** A connection to the store at `file` that refuses every write, and never creates the file. */
-export const openReadOnly = (file: string) => SqliteClient.layer({ filename: file, readonly: true, disableWAL: true })
+/**
+ * A client for the store at `file` that refuses every write, and never creates the file.
+ *
+ * Column names come back in camelCase (`recorded_at` -> `recordedAt`), so rows
+ * decode straight into `Row`.
+ */
+export const openReadOnly = (file: string): Layer.Layer<SqlClient.SqlClient, StorageError> =>
+  sqlite({ filename: file, readonly: true, disableWAL: true, transformResultNames: Str.snakeToCamel })
 
-/** A row as SQLite returns it. */
-const StoredRow = Schema.Struct({
-  id: Schema.Number,
-  control: Schema.String,
-  period: Schema.String,
-  result: Schema.String,
-  evidence_path: Schema.String,
-  evidence_sha256: Schema.String,
-  recorded_at: Schema.String,
-  supersedes: Schema.NullOr(Schema.Number)
+const allRows = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: Row,
+  execute: () =>
+    Effect.gen(function*() {
+      const sql = yield* SqlClient.SqlClient
+      return yield* sql`
+        SELECT id, control, period, result, evidence_path, evidence_sha256, recorded_at, supersedes
+        FROM evaluation ORDER BY id`
+    })
 })
 
 /**
  * Every row of the store in `controlsDir`, oldest first; `None` when there is no store.
  *
  * The store is opened read-only: reading never creates it, nor its directory,
- * and never runs the schema.
+ * and never runs the schema. The read-only client is closed when this returns.
  */
 export const readRows = Effect.fn("Store.readRows")(function*(controlsDir: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = path.join(controlsDir, STORE)
   if (!(yield* isFile(fs, file))) return Option.none<ReadonlyArray<Row>>()
-
-  const found = yield* Effect.gen(function*() {
-    const sql = yield* SqlClient.SqlClient
-    return yield* sql`
-      SELECT id, control, period, result, evidence_path, evidence_sha256, recorded_at, supersedes
-      FROM evaluation ORDER BY id`
-  }).pipe(Effect.provide(openReadOnly(file)))
-
-  const stored = yield* Schema.decodeUnknownEffect(Schema.Array(StoredRow))(found).pipe(
-    Effect.mapError((issue) => new StorageError({ message: `the store has a row of the wrong shape: ${issue.message}`, path: file }))
+  const rows = yield* allRows().pipe(
+    Effect.catchTags({
+      SqlError: (cause) => Effect.fail(new StorageError({ message: "the store cannot be read", path: file, cause })),
+      SchemaError: (cause) =>
+        Effect.fail(new StorageError({ message: "the store has a row of the wrong shape", path: file, cause }))
+    }),
+    Effect.provide(openReadOnly(file))
   )
-  const rows: Array<Row> = []
-  for (const r of stored) {
-    const recordedAt = new Date(r.recorded_at)
-    if (Number.isNaN(recordedAt.getTime())) {
-      return yield* new StorageError({ message: `row ${r.id} has an unreadable recorded_at: ${r.recorded_at}`, path: file })
-    }
-    rows.push({
-      id: r.id,
-      control: r.control,
-      period: r.period,
-      result: r.result,
-      evidencePath: r.evidence_path,
-      evidenceSha256: r.evidence_sha256,
-      recordedAt,
-      supersedes: Option.fromNullishOr(r.supersedes)
-    })
-  }
-  return Option.some<ReadonlyArray<Row>>(rows)
+  return Option.some(rows)
 })

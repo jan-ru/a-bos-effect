@@ -1,12 +1,16 @@
 /** The evidence store refuses what ADR-115 forbids, and `append` what the schema cannot (port of test_store.py). */
 import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, FileSystem, Option, Path } from "effect"
+import { DateTime, Effect, FileSystem, Option, Path, type Scope } from "effect"
 import { SqlClient, type SqlError } from "effect/sql"
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import * as Store from "../src/Store.js"
 
-const AT = new Date("2026-11-26T09:00:00Z")
+const AT = DateTime.makeUnsafe("2026-11-26T09:00:00Z")
 
+/** A synthetic evaluation; `overrides` replace fields. No client data. */
 const evaluation = (overrides: Partial<Store.Evaluation> = {}): Store.Evaluation => ({
   entity: "TELCO",
   control: "telco.tax-filing-check.vat",
@@ -17,9 +21,6 @@ const evaluation = (overrides: Partial<Store.Evaluation> = {}): Store.Evaluation
   evidencePath: "evidence/2026-Q3/vat.png",
   evidenceSha256: "0".repeat(64),
   performedBy: "software-agent",
-  accessBy: Option.none(),
-  note: Option.none(),
-  supersedes: Option.none(),
   ...overrides
 })
 
@@ -37,6 +38,14 @@ const client = Effect.gen(function*() {
 const write = (file: string, bytes: string) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) => fs.writeFileString(file, bytes))
 
+/** Run a test that needs Node's file system and a scope for its temporary directory. */
+const node = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
+  effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+/** Run `effect` against the store in `controls`; the store is closed when `effect` ends. */
+const inStore = <A, E, R>(controls: string, effect: Effect.Effect<A, E, R>) =>
+  Effect.provide(effect, Store.connect(controls))
+
 /**
  * Run `f` against a fresh store in a fresh client: Python's `conn` fixture.
  * The store's layer closes the connection before the scope removes the directory.
@@ -44,34 +53,33 @@ const write = (file: string, bytes: string) =>
 const withStore = <A, E>(
   f: (controls: string) => Effect.Effect<A, E, SqlClient.SqlClient | FileSystem.FileSystem | Path.Path>
 ) =>
-  Effect.gen(function*() {
+  node(Effect.gen(function*() {
     const { controls } = yield* client
-    return yield* f(controls).pipe(Effect.provide(Store.connect(controls)))
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+    return yield* inStore(controls, f(controls))
+  }))
 
-/** What SQLite itself said, which the driver keeps as the cause of the `SqlError`. */
-const sqliteSaid = (error: SqlError.SqlError): string =>
-  `${error.message} ${error.reason.cause instanceof Error ? error.reason.cause.message : String(error.reason.cause)}`
-
-/** Run a raw statement past `append`, and return the error SQLite refuses it with. */
+/** Run a raw statement past `append`, and return the `SqlError` SQLite refuses it with. */
 const refusedRaw = (statement: string) =>
   Effect.gen(function*() {
     const sql = yield* SqlClient.SqlClient
     return yield* Effect.flip(sql.unsafe(statement))
   })
 
+/** What SQLite itself said, which the driver keeps as the cause of the reason. */
+const sqliteSaid = (error: SqlError.SqlError): string => String(error.reason.cause)
+
 describe("connect", () => {
   it.effect("refuses a missing controls directory and does not make it", () =>
-    Effect.gen(function*() {
+    node(Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const { tmp } = yield* client
       const missing = path.join(tmp, "elsewhere", "controls")
-      const error = yield* Effect.flip(Effect.provide(Effect.void, Store.connect(missing)))
+      const error = yield* Effect.flip(inStore(missing, Effect.void))
       expect(error._tag).toBe("RecordRefused")
       expect(error.message).toMatch(/no controls directory/)
       expect(yield* fs.exists(missing)).toBe(false)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    })))
 
   it.effect("turns foreign keys on", () =>
     withStore(() =>
@@ -82,15 +90,34 @@ describe("connect", () => {
     ))
 
   it.effect("keeps the rows when opened twice", () =>
-    Effect.gen(function*() {
+    node(Effect.gen(function*() {
       const { controls } = yield* client
-      yield* Effect.provide(Store.append(evaluation(), AT), Store.connect(controls))
-      const count = yield* Effect.provide(
-        Effect.flatMap(SqlClient.SqlClient, (sql) => sql`SELECT count(*) AS n FROM evaluation`),
-        Store.connect(controls)
+      yield* inStore(controls, Store.append(evaluation(), AT))
+      const count = yield* inStore(
+        controls,
+        Effect.flatMap(SqlClient.SqlClient, (sql) => sql`SELECT count(*) AS n FROM evaluation`)
       )
       expect(count).toEqual([{ n: 1 }])
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    })))
+
+  it.effect("leaves one file, with no WAL beside it", () =>
+    node(Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const { controls } = yield* client
+      yield* inStore(controls, Store.append(evaluation(), AT))
+      expect((yield* fs.readDirectory(controls)).toSorted()).toEqual(["evaluations.sqlite", "evidence"])
+    })))
+
+  it.effect("fails with a StorageError, not a SqlError, when the file cannot be opened", () =>
+    node(Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const { controls } = yield* client
+      yield* fs.makeDirectory(path.join(controls, Store.STORE)) // a directory where the file should be
+      const error = yield* Effect.flip(inStore(controls, Effect.void))
+      expect(error._tag).toBe("StorageError")
+      expect(error.cause).toMatchObject({ _tag: "SqlError" })
+    })))
 })
 
 describe("append", () => {
@@ -98,7 +125,7 @@ describe("append", () => {
     withStore(() =>
       Effect.gen(function*() {
         const sql = yield* SqlClient.SqlClient
-        const id = yield* Store.append(evaluation({ accessBy: Option.some("managing-director") }), AT)
+        const id = yield* Store.append(evaluation({ accessBy: "managing-director" }), AT)
         const got = yield* sql`
           SELECT event, control, period, due_on, result, access_by, recorded_at
           FROM evaluation WHERE id = ${id}`
@@ -114,13 +141,14 @@ describe("append", () => {
       })
     ))
 
-  it.effect("refuses a second original of a run", () =>
+  it.effect("refuses a second original of a run, keeping the constraint failure as its cause", () =>
     withStore(() =>
       Effect.gen(function*() {
         yield* Store.append(evaluation(), AT)
         const error = yield* Effect.flip(Store.append(evaluation({ result: "fail" }), AT))
         expect(error._tag).toBe("RecordRefused")
         expect(error.message).toMatch(/record a correction/)
+        expect(error.cause).toMatchObject({ _tag: "SqlError" })
       })
     ))
 
@@ -128,8 +156,8 @@ describe("append", () => {
     withStore(() =>
       Effect.gen(function*() {
         const first = yield* Store.append(evaluation({ result: "fail" }), AT)
-        const second = yield* Store.append(evaluation({ supersedes: Option.some(first) }), AT)
-        const third = yield* Store.append(evaluation({ supersedes: Option.some(second) }), AT)
+        const second = yield* Store.append(evaluation({ supersedes: first }), AT)
+        const third = yield* Store.append(evaluation({ supersedes: second }), AT)
         expect([first, second, third]).toEqual([1, 2, 3])
       })
     ))
@@ -138,8 +166,8 @@ describe("append", () => {
     withStore(() =>
       Effect.gen(function*() {
         const first = yield* Store.append(evaluation({ result: "fail" }), AT)
-        yield* Store.append(evaluation({ supersedes: Option.some(first) }), AT)
-        const error = yield* Effect.flip(Store.append(evaluation({ supersedes: Option.some(first) }), AT))
+        yield* Store.append(evaluation({ supersedes: first }), AT)
+        const error = yield* Effect.flip(Store.append(evaluation({ supersedes: first }), AT))
         expect(error.message).toMatch(/record a correction/)
       })
     ))
@@ -148,12 +176,10 @@ describe("append", () => {
     withStore(() =>
       Effect.gen(function*() {
         const first = yield* Store.append(evaluation(), AT)
-        const otherPeriod = yield* Effect.flip(
-          Store.append(evaluation({ period: "2026-Q4", supersedes: Option.some(first) }), AT)
-        )
+        const otherPeriod = yield* Effect.flip(Store.append(evaluation({ period: "2026-Q4", supersedes: first }), AT))
         expect(otherPeriod.message).toMatch(/same control and period/)
         const otherControl = yield* Effect.flip(
-          Store.append(evaluation({ control: "telco.tax-payment-check.vat", supersedes: Option.some(first) }), AT)
+          Store.append(evaluation({ control: "telco.tax-payment-check.vat", supersedes: first }), AT)
         )
         expect(otherControl.message).toMatch(/same control and period/)
       })
@@ -162,7 +188,7 @@ describe("append", () => {
   it.effect("refuses a correction of nothing", () =>
     withStore(() =>
       Effect.gen(function*() {
-        const error = yield* Effect.flip(Store.append(evaluation({ supersedes: Option.some(99) }), AT))
+        const error = yield* Effect.flip(Store.append(evaluation({ supersedes: 99 }), AT))
         expect(error.message).toMatch(/does not exist/)
       })
     ))
@@ -176,6 +202,7 @@ describe("append", () => {
            VALUES ('ControlEvaluated', 'TELCO', 'c', 'p', 'd', 'd', 'pass', 'e', 'h',
              'software-agent', 'r', 99)`
         )
+        expect(error.reason._tag).toBe("ConstraintError")
         expect(sqliteSaid(error)).toMatch(/FOREIGN KEY/)
       })
     ))
@@ -190,6 +217,21 @@ describe("append", () => {
     ))
 })
 
+/** Whether this machine lets a test make a symlink: Windows needs Developer Mode or admin for one. */
+const canSymlink = (() => {
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "abos-link-"))
+    try {
+      symlinkSync(join(dir, "target"), join(dir, "link"))
+      return true
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  } catch {
+    return false
+  }
+})()
+
 describe("evidence", () => {
   it.effect("references a file under evidence/ from controls/", () =>
     withStore((controls) =>
@@ -201,44 +243,73 @@ describe("evidence", () => {
       })
     ))
 
+  it.effect("takes a file whose name starts with two dots", () =>
+    node(Effect.gen(function*() {
+      const path = yield* Path.Path
+      const { controls } = yield* client
+      const shot = path.join(controls, "evidence", "..vat.png")
+      yield* write(shot, "png")
+      expect(yield* Store.evidenceReference(controls, shot)).toBe("evidence/..vat.png")
+    })))
+
   it.effect.each(["outside.png", "controls/stray.png", "controls/evidence/nope.png"])(
     "refuses anything else: %s",
     (where) =>
-      Effect.gen(function*() {
+      node(Effect.gen(function*() {
         const path = yield* Path.Path
         const { tmp, controls } = yield* client
         const target = path.join(tmp, "telco", ...where.split("/"))
         if (!where.endsWith("nope.png")) yield* write(target, "png")
         const error = yield* Effect.flip(Store.evidenceReference(controls, target))
         expect(error.message).toMatch(/not a file under/)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+      }))
   )
 
+  it.effect("refuses the evidence directory itself", () =>
+    node(Effect.gen(function*() {
+      const path = yield* Path.Path
+      const { controls } = yield* client
+      const error = yield* Effect.flip(Store.evidenceReference(controls, path.join(controls, "evidence", "2026-Q3")))
+      expect(error.message).toMatch(/not a file under/)
+    })))
+
+  it.effect.skipIf(!canSymlink)("refuses a link inside evidence/ that points outside it", () =>
+    node(Effect.gen(function*() {
+      const path = yield* Path.Path
+      const { tmp, controls } = yield* client
+      const outside = path.join(tmp, "telco", "outside.png")
+      yield* write(outside, "png")
+      const link = path.join(controls, "evidence", "2026-Q3", "link.png")
+      symlinkSync(outside, link)
+      const error = yield* Effect.flip(Store.evidenceReference(controls, link))
+      expect(error.message).toMatch(/not a file under/)
+    })))
+
   it.effect("hashes the bytes", () =>
-    Effect.gen(function*() {
+    node(Effect.gen(function*() {
       const path = yield* Path.Path
       const { tmp } = yield* client
       const shot = path.join(tmp, "shot.png")
       yield* write(shot, "abc")
       expect(yield* Store.sha256File(shot)).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    })))
 })
 
 describe("the read side", () => {
   it.effect("gives None without a store, and creates nothing", () =>
-    Effect.gen(function*() {
+    node(Effect.gen(function*() {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const { controls } = yield* client
       expect(yield* Store.readRows(controls)).toEqual(Option.none())
       expect(yield* fs.exists(path.join(controls, Store.STORE))).toBe(false)
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+    })))
 
   it.effect("reads rows back oldest first", () =>
     withStore((controls) =>
       Effect.gen(function*() {
         const first = yield* Store.append(evaluation({ result: "fail" }), AT)
-        yield* Store.append(evaluation({ supersedes: Option.some(first) }), AT)
+        yield* Store.append(evaluation({ supersedes: first }), AT)
         const rows = Option.getOrThrow(yield* Store.readRows(controls))
         expect(rows.map((r) => [r.id, r.result, r.supersedes, r.recordedAt])).toEqual([
           [1, "fail", Option.none(), AT],
@@ -262,17 +333,26 @@ describe("the read side", () => {
 
 // Not in test_store.py: these pin down the two conversions the port adds.
 
-describe("recordedBy", () => {
+describe("recordedBy (#2014)", () => {
   it("counts a row by its date in Amsterdam, not in UTC", () => {
-    const lateEvening = new Date("2026-11-26T23:30:00Z") // 27 November, 00:30 in Amsterdam
-    expect(Store.recordedBy(lateEvening, "2026-11-26")).toBe(false)
-    expect(Store.recordedBy(lateEvening, "2026-11-27")).toBe(true)
+    // 23:30 UTC on 31 Dec is already 1 Jan in Amsterdam (UTC+1 in winter).
+    const lateEvening = DateTime.makeUnsafe("2026-12-31T23:30:00Z")
+    expect(Store.recordedBy(lateEvening, "2026-12-31")).toBe(false)
+    expect(Store.recordedBy(lateEvening, "2027-01-01")).toBe(true)
+  })
+
+  it("uses summer time in summer", () => {
+    // 22:30 UTC on 30 Jun is 00:30 on 1 Jul in Amsterdam (UTC+2); 21:30 UTC is still 30 Jun.
+    expect(Store.recordedBy(DateTime.makeUnsafe("2026-06-30T22:30:00Z"), "2026-06-30")).toBe(false)
+    expect(Store.recordedBy(DateTime.makeUnsafe("2026-06-30T21:30:00Z"), "2026-06-30")).toBe(true)
   })
 })
 
 describe("isoformat", () => {
-  it("writes what Python's isoformat writes for an aware UTC datetime", () => {
-    expect(Store.isoformat(AT)).toBe("2026-11-26T09:00:00+00:00")
-    expect(Store.isoformat(new Date("2026-11-26T09:00:00.120Z"))).toBe("2026-11-26T09:00:00.120000+00:00")
+  it.each([
+    ["2026-11-26T09:00:00Z", "2026-11-26T09:00:00+00:00"],
+    ["2026-11-26T09:00:00.120Z", "2026-11-26T09:00:00.120000+00:00"]
+  ])("writes %s as Python does: %s", (input, expected) => {
+    expect(Store.isoformat(DateTime.makeUnsafe(input))).toBe(expected)
   })
 })
