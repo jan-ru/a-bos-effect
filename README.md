@@ -12,7 +12,7 @@ the same answers.
 
 | Phase | What | Learns |
 |---|---|---|
-| 1. Effect core | register ✅, workdays ✅, store, assessments, resolutions, status, risks, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
+| 1. Effect core | register ✅, workdays ✅, store ✅, assessments, resolutions, status, risks, CLI | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Foldkit | a status/KCI and risk dashboard, with an Effect RPC or HttpApi backend | Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
@@ -26,6 +26,11 @@ The PDF report (reportlab) is out of scope.
 | `src/Workdays.ts` | `abos/workdays.py` | plain TypeScript: pure date arithmetic needs no Effect |
 | `src/Errors.ts` | `abos/failures.py`, `errors.ConfigError` | `Schema.TaggedError` instead of `AppError` subclasses |
 | `src/Register.ts` | `abos/register.py` | Schema decoding, `FileSystem` service, `PolicyRegister` service + Layer, `Option` for `None` |
+| `src/Store.ts` | `abos/store.py` | `effect/sql` on `node:sqlite` via `@effect/sql-sqlite-node`; the store as a Layer that opens, prepares and closes the file; `SqlError` reasons mapped to `RecordRefused`/`StorageError`; `SqlSchema` decodes rows |
+
+The store writes the same file the Python store does (same schema, rollback journal rather than WAL,
+`recorded_at` in Python's `isoformat()` form), so Python's `read_rows` can read a store this port wrote.
+On Node 22, `node:sqlite` prints an `ExperimentalWarning`; it is harmless.
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
 

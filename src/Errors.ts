@@ -11,7 +11,9 @@ import { Schema } from "effect"
 /** The policy register cannot be read or does not have the expected shape. */
 export class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", {
   message: Schema.String,
-  path: Schema.String
+  path: Schema.String,
+  /** What went wrong underneath (the I/O error, the TOML parse error, the schema issue), as Python's `raise ... from exc` keeps it. */
+  cause: Schema.optionalKey(Schema.Defect())
 }) {}
 
 /**
@@ -22,5 +24,24 @@ export class RecordRefused extends Schema.TaggedError<RecordRefused>()("RecordRe
   message: Schema.String,
   control: Schema.optionalKey(Schema.String),
   indicator: Schema.optionalKey(Schema.String),
-  period: Schema.optionalKey(Schema.String)
+  period: Schema.optionalKey(Schema.String),
+  /** A file or directory the request named. */
+  path: Schema.optionalKey(Schema.String),
+  /** The evidence file the request named. */
+  evidence: Schema.optionalKey(Schema.String),
+  /** The row a correction names (`supersedes`). */
+  id: Schema.optionalKey(Schema.Number),
+  /** The run the row a correction names belongs to: `<control> <period>`. */
+  corrects: Schema.optionalKey(Schema.String),
+  cause: Schema.optionalKey(Schema.Defect())
+}) {}
+
+/**
+ * The store failed in a way the user cannot fix by changing the input:
+ * a broken database, a pragma that did not take. Python's `errors.StorageError`.
+ */
+export class StorageError extends Schema.TaggedError<StorageError>()("StorageError", {
+  message: Schema.String,
+  path: Schema.optionalKey(Schema.String),
+  cause: Schema.optionalKey(Schema.Defect())
 }) {}
