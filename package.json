@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "A learning port of finance-tools' a-bos to Effect, Effect UI and Alchemy",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.16"
