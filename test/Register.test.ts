@@ -186,8 +186,8 @@ it("lowers the entity for its client directory", () => {
   expect(Register.clientDirectory("TELCO")).toBe("telco")
 })
 
-describe("linked_on (review note on PR 1)", () => {
-  const linked = (value: string) => `
+/** A register with one control linked on `value`. */
+const linked = (value: string) => `
 [[control]]
 id = "a"
 entity = "X"
@@ -195,6 +195,7 @@ schedule = ${MONTHLY}
 linked_on = ${value}
 `
 
+describe("linked_on (review note on PR 1)", () => {
   it.effect("takes a local date", () =>
     Register.load(registerFile(linked("2026-11-24"))).pipe(
       Effect.map((register) => expect(register.controls.get("a")?.linkedOn).toEqual(Option.some("2026-11-24"))),
@@ -205,10 +206,11 @@ linked_on = ${value}
     Effect.map(loadError(linked(value)), (m) => expect(m).toMatch(/wrong shape.*expected a date/s)))
 })
 
-describe("a load error keeps its cause (review note on PR 1)", () => {
-  const causeOf = (path: string) =>
-    Effect.flip(Register.load(path)).pipe(Effect.map((error) => error.cause), Effect.provide(NodeFileSystem.layer))
+/** The `cause` of the ConfigError that loading `path` fails with. */
+const causeOf = (path: string) =>
+  Effect.flip(Register.load(path)).pipe(Effect.map((error) => error.cause), Effect.provide(NodeFileSystem.layer))
 
+describe("a load error keeps its cause (review note on PR 1)", () => {
   it.effect("keeps the I/O error of a missing file", () =>
     Effect.map(causeOf("/nonexistent/register.toml"), (cause) => expect(cause).toMatchObject({ _tag: "PlatformError" })))
 

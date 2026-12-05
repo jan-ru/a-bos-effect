@@ -13,7 +13,7 @@ describe("Workdays", () => {
   })
 
   it("lists the 2026 holidays", () => {
-    expect([...Workdays.holidays(2026)].sort()).toEqual([
+    expect([...Workdays.holidays(2026)].toSorted()).toEqual([
       "2026-01-01",
       "2026-04-06", // Easter Monday
       "2026-04-27", // King's Day

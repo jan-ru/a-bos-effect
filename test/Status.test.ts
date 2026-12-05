@@ -304,9 +304,9 @@ describe("assessmentRuns", () => {
     })))
 })
 
-describe("shownYears", () => {
-  const inYear = (year: number, state: Status.RunState) => status({ ...Q3, year }, state)
+const inYear = (year: number, state: Status.RunState) => status({ ...Q3, year }, state)
 
+describe("shownYears", () => {
   it("shows an earlier year with a missing run, even unwatched", () => {
     expect(Status.shownYears([inYear(2025, "missing")], [], "2026-03-01")).toEqual([2025, 2026])
   })
