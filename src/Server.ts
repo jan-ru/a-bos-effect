@@ -42,12 +42,28 @@ const unavailable = (error: ConfigError | StorageError) =>
 /** The snapshot as of `asOf`, or today in Amsterdam: what `GET /api/status` answers. */
 export const snapshot = Effect.fn("Server.snapshot")(
   function*(asOf: IsoDate | undefined) {
-    const day = asOf ?? (yield* Settings.today)
-    const reports = yield* Status.report(yield* Settings.loadRegister, yield* Settings.dataRoot, day)
+    const { day, reports } = yield* reportAsOf(asOf)
     return { ok: !reports.some(Status.failed), data: View.asData(reports, day) } satisfies StatusAnswer
   },
   Effect.catchTags({ ConfigError: unavailable, StorageError: unavailable })
 )
+
+/** The risks as of `asOf`, or today in Amsterdam: what `GET /api/risks` answers. */
+export const risks = Effect.fn("Server.risks")(
+  function*(asOf: IsoDate | undefined) {
+    const { day, register, reports } = yield* reportAsOf(asOf)
+    return View.risksData(register, reports, day)
+  },
+  Effect.catchTags({ ConfigError: unavailable, StorageError: unavailable })
+)
+
+/** The day asked, or today; the register; and the report as of that day. */
+const reportAsOf = Effect.fnUntraced(function*(asOf: IsoDate | undefined) {
+  const day = asOf ?? (yield* Settings.today)
+  const register = yield* Settings.loadRegister
+  const reports = yield* Status.report(register, yield* Settings.dataRoot, day)
+  return { day, register, reports }
+})
 
 const StatusHandlers = HttpApiBuilder.group(
   AbosApi,
@@ -55,8 +71,14 @@ const StatusHandlers = HttpApiBuilder.group(
   (handlers) => handlers.handle("snapshot", ({ query }) => snapshot(query.as_of))
 )
 
+const RisksHandlers = HttpApiBuilder.group(
+  AbosApi,
+  "risks",
+  (handlers) => handlers.handle("ratings", ({ query }) => risks(query.as_of))
+)
+
 /** The API's routes and handlers, for any `HttpRouter`. */
-export const ApiLive = HttpApiBuilder.layer(AbosApi).pipe(Layer.provide(StatusHandlers))
+export const ApiLive = HttpApiBuilder.layer(AbosApi).pipe(Layer.provide([StatusHandlers, RisksHandlers]))
 
 /** The names this machine answers to on the loopback interface. */
 const LOOPBACK_NAMES = ["127.0.0.1", "localhost", "[::1]"]

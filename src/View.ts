@@ -7,6 +7,8 @@
  * an `Option` becomes `null`, as Python's `None` does.
  */
 import { Option } from "effect"
+import type * as Register from "./Register.js"
+import * as Risks from "./Risks.js"
 import type * as Status from "./Status.js"
 import type * as StatusData from "./StatusData.js"
 import * as Store from "./Store.js"
@@ -65,7 +67,32 @@ export const asData = (reports: ReadonlyArray<Status.EntityReport>, asOf: string
   }))
 })
 
-const runLine = (s: Status.RunStatus): string => {
+/**
+ * The risks of each entity in `reports`, rated as of `asOf`: a risk's net
+ * rating is unsupported while a KCI of that report is breached. No Python
+ * original: Python prints these only in the PDF report.
+ */
+export const risksData = (
+  register: Register.Register,
+  reports: ReadonlyArray<Status.EntityReport>,
+  asOf: string
+): StatusData.RisksData => ({
+  as_of: asOf,
+  entities: reports.map((r) => ({
+    entity: r.entity,
+    risks: Risks.ratings(register, r.entity, r.indicators).map((risk) => ({
+      id: risk.id,
+      tax: Option.getOrNull(risk.tax),
+      statement: risk.statement,
+      gross: risk.gross,
+      net: risk.net,
+      controls: [...risk.controls],
+      unsupported: risk.unsupported
+    }))
+  }))
+})
+
+const runLine =(s: Status.RunStatus): string => {
   const result = Option.match(s.result, { onNone: () => "", onSome: (r) => (r ? `, ${r}` : "") })
   return `    ${s.run.control} ${s.run.period}: ${s.state}${result} (run ${s.run.runOn}, due by ${s.run.dueBy})`
 }
