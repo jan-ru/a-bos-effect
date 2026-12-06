@@ -13,7 +13,7 @@ the same answers.
 | Phase | What | Learns |
 |---|---|---|
 | 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI ✅ | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
-| 2. Effect UI | a status/KCI and risk dashboard, with an Effect RPC or HttpApi backend | Model/update/Commands, Schemas shared by client and server |
+| 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), then a status/KCI and risk dashboard | `HttpApi`, Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
 Phase 3 uses **made-up data only**: client data never leaves `FT_DATA_DIR` (finance-tools ADR-088).
@@ -32,6 +32,9 @@ The PDF report (reportlab) is out of scope.
 | `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only rehashing evidence and reading the three stores into a report are Effects |
 | `src/Risks.ts` | `abos/risks.py` | plain functions over the loaded register, which now also decodes risks, risk assessments and scales; Python reads them from the parsed TOML |
 | `src/View.ts` | `abos/view.py` | the report as text, and as JSON data keeping Python's snake_case keys, with `Option` as `null` |
+| `src/StatusData.ts` | (none) | the snapshot's JSON as a `Schema`: `View.asData` returns it, the API sends it, the dashboard will decode it |
+| `src/Settings.ts` | `app_config` | `FT_DATA_DIR`, the register and today's date, shared by the CLI and the server |
+| `src/Api.ts`, `src/Server.ts` | (none) | an `HttpApi` with one read-only endpoint, `GET /api/status?as_of=`, and its Node server. A "no" is `200` with `ok: false`; settings that cannot be read are `503` with the message only |
 | `src/Cli.ts`, `src/bin.ts` | `abos/cli.py`, `errors`, `app_config.cli_boundary` | `effect/cli` commands; `main` is the one boundary and returns the exit code (ADR-077). Settings come from the `ConfigProvider`, the time from the `Clock`, output from the `Console`, so tests provide them instead of monkeypatching. `FT_DATA_DIR` is required; `ABOS_REGISTER` defaults to the fixture register |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
@@ -47,7 +50,12 @@ pnpm audit         # known vulnerabilities in the locked dependencies
 pnpm build         # compile src/ to dist/
 
 FT_DATA_DIR=/path/to/data pnpm abos controls status --format json
+FT_DATA_DIR=/path/to/data pnpm abos serve      # http://127.0.0.1:8787/api/status?as_of=2026-12-29
 ```
+
+`abos serve` listens on `127.0.0.1` unless `--host` says otherwise, and warns when it does: the
+snapshot is built from client data, which stays on this machine (finance-tools ADR-088). The API
+is read-only; recording stays with the CLI.
 
 The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
 
@@ -55,8 +63,8 @@ CI audits the dependencies (moderate and above fail the build), then runs `pnpm 
 is [oxlint](https://oxc.rs): its type-aware rules run on `oxlint-tsgolint`, which is built on the
 TypeScript 7 compiler this repo uses; typescript-eslint supports TypeScript only up to 6.0.
 
-Versions are pinned exactly (`effect` 4.2.0): Effect UI is pre-release (not on npm yet) and Alchemy v2 is in beta,
-so upgrades are deliberate.
+Versions are pinned exactly (`effect` 4.2.0): Effect UI ships inside it as `effect/ui`, marked
+unstable, and Alchemy v2 is in beta, so upgrades are deliberate.
 
 ## License and security
 

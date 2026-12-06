@@ -29,13 +29,14 @@
  *   beside the finance-tools checkout, has no counterpart here.
  * - `abos controls report`, the PDF, is out of scope (see the README).
  */
-import { Cause, Config, Console, Data, DateTime, Effect, Logger, Option, Path } from "effect"
+import { Cause, Console, Data, DateTime, Effect, Layer, Logger, Option, Path } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
-import { fileURLToPath } from "node:url"
 import * as Assessments from "./Assessments.js"
 import { ConfigError, RecordRefused, StorageError } from "./Errors.js"
 import * as Register from "./Register.js"
 import * as Resolutions from "./Resolutions.js"
+import * as Server from "./Server.js"
+import { dataRoot, loadRegister, today } from "./Settings.js"
 import * as Status from "./Status.js"
 import * as Store from "./Store.js"
 import * as View from "./View.js"
@@ -127,25 +128,9 @@ const reason = (cause: Cause.Cause<unknown>): unknown =>
  */
 class Reported extends Data.TaggedError("Reported")<{ readonly exit: number }> {}
 
-// --- Settings, read from the ConfigProvider (the environment, in `bin.ts`). ---
+// --- Settings: see `Settings.ts`, shared with the HTTP server. ---
 
-/** The register this port ships: a copy of finance-tools' `a-bos/policies/register.toml`. */
-export const DEFAULT_REGISTER = fileURLToPath(new URL("../fixtures/register.toml", import.meta.url))
-
-/** The client-data root: `FT_DATA_DIR`. */
-const dataRoot = Config.String("FT_DATA_DIR").pipe(
-  Effect.mapError(() => new ConfigError({ message: "FT_DATA_DIR is not set: point it at the client-data root" }))
-)
-
-/** The policy register, from `ABOS_REGISTER` or the copy this port ships. */
-const loadRegister = Config.String("ABOS_REGISTER").pipe(
-  Config.withDefault(DEFAULT_REGISTER),
-  Effect.mapError(() => new ConfigError({ message: "ABOS_REGISTER cannot be read" })),
-  Effect.flatMap(Register.load)
-)
-
-/** Today in Amsterdam: a snapshot is as of today unless another date is asked (#2014). */
-const today = Effect.map(DateTime.now, Store.amsterdamDate)
+export { DEFAULT_REGISTER } from "./Settings.js"
 
 /** The `controls/` directory of `entity`'s client under the data root. */
 const controlsDirectoryOf = (entity: string) =>
@@ -415,6 +400,33 @@ const correctResolution = Command.make("correct", {
     yield* Console.log(`recorded resolution ${row}, correcting row ${args.row}`)
   })).pipe(Command.withDescription("Record a corrected note for an earlier resolution; the breach stays resolved."))
 
+// --- abos serve ---
+
+/** The hosts that keep the server on this machine. */
+const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"])
+
+const serve = Command.make("serve", {
+  host: Flag.String("host").pipe(
+    Flag.withDescription("The address to listen on. The default keeps the client data on this machine."),
+    Flag.withDefault(Server.DEFAULT_HOST)
+  ),
+  port: Flag.Int("port").pipe(
+    Flag.withDescription("The port to listen on."),
+    Flag.filter((port) => port >= 0 && port <= 65_535, (port) => `expected a port (0-65535), got ${port}`),
+    Flag.withDefault(Server.DEFAULT_PORT)
+  )
+}, ({ host, port }) =>
+  Effect.gen(function*() {
+    if (!LOOPBACK.has(host)) {
+      yield* Effect.logWarning("serving_beyond_this_machine").pipe(Effect.annotateLogs({ host }))
+    }
+    return yield* Layer.launch(Server.layer({ host, port })).pipe(
+      Effect.catchTag("ServeError", () => Effect.fail(new ConfigError({ message: `cannot listen on ${host}:${port}` })))
+    )
+  })).pipe(
+    Command.withDescription("Serve the status snapshot over HTTP, for the dashboard: GET /api/status?as_of=YYYY-MM-DD.")
+  )
+
 // --- The command tree, and the one boundary. ---
 
 const controls = Command.make("controls").pipe(
@@ -434,7 +446,7 @@ const indicators = Command.make("indicators").pipe(
 
 export const abos = Command.make("abos").pipe(
   Command.withDescription("a-bos governance: control evaluations (ADR-115, ADR-118)."),
-  Command.withSubcommands([controls, assessments, indicators])
+  Command.withSubcommands([controls, assessments, indicators, serve])
 )
 
 /** The exit code for a failed command, having told the user in the contract's shape. */
