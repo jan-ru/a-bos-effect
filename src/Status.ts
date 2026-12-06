@@ -47,14 +47,14 @@
  *
  * What this module shows of Effect: almost nothing, on purpose. Runs, states and
  * verdicts are plain functions over plain data, as in Python, and test without
- * a runtime. Only what touches the disk is an Effect: rehashing the evidence,
- * and reading the three stores into a report.
+ * a runtime. Only gathering a report is an Effect: it reads the stores and checks
+ * the evidence through the `Records` service, so it does not know where they are.
  */
-import { Effect, FileSystem, Option, Path } from "effect"
-import * as Assessments from "./Assessments.js"
-import { StorageError } from "./Errors.js"
+import { Effect, Option } from "effect"
+import type * as Assessments from "./Assessments.js"
+import * as Records from "./Records.js"
 import * as Register from "./Register.js"
-import * as Resolutions from "./Resolutions.js"
+import type * as Resolutions from "./Resolutions.js"
 import * as Store from "./Store.js"
 import { addDays, type IsoDate, workingDaysAfter, workingDaysBefore } from "./Workdays.js"
 
@@ -283,27 +283,6 @@ export const indicatorStatus = (
   }
 }
 
-/** One line per row whose evidence file is gone or no longer has its recorded hash. */
-export const evidenceProblems = Effect.fn("Status.evidenceProblems")(
-  function*(controlsDir: string, rows: ReadonlyArray<Store.Row>) {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const problems: Array<string> = []
-    for (const row of rows) {
-      const file = path.join(controlsDir, ...row.evidencePath.split("/"))
-      if (!(yield* Store.isFile(fs, file))) {
-        problems.push(`row ${row.id}: evidence ${row.evidencePath} is missing`)
-        continue
-      }
-      const hash = yield* Store.sha256File(file).pipe(
-        Effect.mapError((cause) => new StorageError({ message: "the evidence cannot be read", path: file, cause }))
-      )
-      if (hash !== row.evidenceSha256) problems.push(`row ${row.id}: evidence ${row.evidencePath} has changed`)
-    }
-    return problems
-  }
-)
-
 /** The grace of the indicator watching `controlId`; none for an unwatched control. */
 const graceOf = (controlId: string, indicators: ReadonlyArray<Register.Indicator>): number =>
   indicators.find((i) => i.controls.includes(controlId))?.graceWorkingDays ?? 0
@@ -330,18 +309,18 @@ export const shownYears = (
   return [...new Set([...[...open].filter((y) => y < thisYear), thisYear])].toSorted((a, b) => a - b)
 }
 
-/** The snapshot of every control of `entity` as of `asOf`. Reads the three stores; creates nothing. */
+/** The snapshot of every control of `entity` as of `asOf`, from its `Records`; creates nothing. */
 export const entityReport = Effect.fn("Status.entityReport")(
-  function*(entity: string, register: Register.Register, dataRoot: string, asOf: IsoDate) {
-    const path = yield* Path.Path
+  function*(entity: string, register: Register.Register, asOf: IsoDate) {
+    const records = yield* Records.Records
     const controls = new Map([...register.controls].filter(([, c]) => c.entity === entity))
     const indicators = register.indicators.filter((i) => i.entity === entity)
-    const controlsDir = Store.controlsDirectory(path.join(dataRoot, Register.clientDirectory(entity)))
 
-    const stored = yield* Store.readRows(controlsDir)
-    const rows = Option.getOrElse(stored, () => []).filter((r) => Store.recordedBy(r.recordedAt, asOf))
-    const dueDates = yield* Assessments.current(controlsDir, asOf)
-    const resolved = yield* Resolutions.current(controlsDir, asOf)
+    const stored = yield* records.evaluations(entity)
+    const rows = Option.match(stored, { onNone: () => [], onSome: (e) => e.rows })
+      .filter((r) => Store.recordedBy(r.recordedAt, asOf))
+    const dueDates = yield* records.dueDates(entity, asOf)
+    const resolved = yield* records.resolutions(entity, asOf)
 
     const every = [...controls.values()].flatMap((control) =>
       runsOf(control, dueDates, graceOf(control.id, indicators), asOf).map((run) => judge(run, rows, asOf))
@@ -350,18 +329,18 @@ export const entityReport = Effect.fn("Status.entityReport")(
     const statuses = every.filter((s) => years.includes(s.run.year))
     return {
       entity,
-      store: Option.map(stored, () => path.join(controlsDir, Store.STORE)),
+      store: Option.map(stored, (e) => e.location),
       years,
       runs: statuses,
       triggered: [...controls.values()].filter((c) => !computable(c)).map((c) => c.id),
       indicators: indicators.map((i) => indicatorStatus(i, statuses, controls, resolved)),
-      evidence: yield* evidenceProblems(controlsDir, rows)
+      evidence: yield* records.evidenceProblems(entity, rows)
     } satisfies EntityReport
   }
 )
 
 /** The snapshot of every entity that declares a control, by entity code. */
-export const report = Effect.fn("Status.report")(function*(register: Register.Register, dataRoot: string, asOf: IsoDate) {
+export const report = Effect.fn("Status.report")(function*(register: Register.Register, asOf: IsoDate) {
   const entities = [...new Set([...register.controls.values()].map((c) => c.entity))].toSorted()
-  return yield* Effect.forEach(entities, (e) => entityReport(e, register, dataRoot, asOf))
+  return yield* Effect.forEach(entities, (e) => entityReport(e, register, asOf))
 })

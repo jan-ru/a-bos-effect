@@ -3,6 +3,7 @@ import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect, FileSystem, Option, Path, type Scope } from "effect"
 import { fileURLToPath } from "node:url"
+import * as Records from "../src/Records.js"
 import * as Register from "../src/Register.js"
 import * as Resolutions from "../src/Resolutions.js"
 import * as Status from "../src/Status.js"
@@ -70,7 +71,7 @@ const resolve = (controls: string, control: string, period: string, when: DateTi
 const snapshot = (root: string, asOf: string) =>
   Effect.gen(function*() {
     const register = yield* Register.load(REGISTER)
-    const [found, ...rest] = yield* Status.report(register, root, asOf)
+    const [found, ...rest] = yield* Status.report(register, asOf).pipe(Effect.provide(Records.at(root)))
     expect(rest).toEqual([])
     if (found === undefined) return yield* Effect.die("the register has no entity")
     return found
