@@ -29,6 +29,13 @@ describe("the Worker's files", () => {
     expect(statements).toBe(`${Records.SCHEMA.join(";\n\n")};`)
   })
 
+  it("deploy only when started by hand", () => {
+    // A push or a pull request must never deploy: the workflow's only trigger is workflow_dispatch.
+    const workflow = read("../.github/workflows/deploy.yml")
+    const triggers = /^on:\n((?: {2}.*\n)+)/m.exec(workflow)?.[1] ?? ""
+    expect(triggers.split("\n").filter((line) => /^ {2}\S/.test(line))).toEqual(["  workflow_dispatch:"])
+  })
+
   it("ship the register this port ships", () => {
     // After editing fixtures/register.toml: node scripts/worker-register.mjs
     expect(REGISTER_TOML).toBe(read("../fixtures/register.toml"))
