@@ -72,6 +72,26 @@ TypeScript 7 compiler this repo uses; typescript-eslint supports TypeScript only
 Versions are pinned exactly (`effect` 4.2.0): Effect UI ships inside it as `effect/ui`, marked
 unstable, and Alchemy v2 is in beta, so upgrades are deliberate.
 
+## Developing the dashboard
+
+Two terminals: the API, then the page with reloading and the Effect UI DevTools.
+
+```bash
+FT_DATA_DIR=/path/to/made-up-data pnpm abos serve   # the API on 8787
+pnpm dev:web                                        # the page on http://localhost:5173/
+```
+
+Under `pnpm dev:web` only, `@effect/ui-devtools` adds an inspector overlay to the page (the
+message log, the state after each message, time travel) and an MCP server at
+`http://127.0.0.1:4774/mcp`, which `.mcp.json` points Claude Code at. The production build has
+neither; `web/build.test.ts` checks that.
+
+**Use made-up data while the inspector is connected.** The log holds what the page loaded, the
+snapshot built from `FT_DATA_DIR`, and an agent reading it over MCP sends it off this machine,
+which finance-tools ADR-088 rules out for client data. The MCP server listens on this machine
+only and has no password, like Vite's dev server; it sends no messages into the app (`dispatch`
+is off).
+
 ## License and security
 
 MIT, see [LICENSE.md](LICENSE.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
