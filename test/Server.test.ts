@@ -7,7 +7,7 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, type Scope } from "effect"
-import { HttpClient, HttpServer } from "effect/http"
+import { HttpClient, HttpClientRequest, HttpServer } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { NetAddress } from "effect/net"
 import { TestClock } from "effect/testing"
@@ -62,6 +62,12 @@ const snapshot = (asOf?: string) =>
     (client) => client.status.snapshot({ query: asOf === undefined ? {} : { as_of: asOf } })
   )
 
+/** `GET path` as a browser opening a page asks: for HTML. */
+const page = (path: string) =>
+  Effect.gen(function*() {
+    const response = yield* HttpClient.execute(HttpClientRequest.get(path).pipe(HttpClientRequest.accept("text/html")))
+    return { status: response.status, body: yield* response.text }
+  })
 /** `GET path`, untyped: the status and the body as sent. */
 const raw = (path: string) =>
   Effect.gen(function*() {
@@ -317,10 +323,22 @@ describe("the dashboard's files", () => {
   it.effect("serves the page at / beside the API", () =>
     node(Effect.gen(function*() {
       const app = yield* withPage
-      const [page, api] = yield* Effect.all([raw("/"), raw("/api/status?as_of=2026-11-26")]).pipe(Effect.provide(app))
-      expect(page.status).toBe(200)
-      expect(page.body).toContain("<title>dashboard</title>")
+      const [root, api] = yield* Effect.all([raw("/"), raw("/api/status?as_of=2026-11-26")]).pipe(Effect.provide(app))
+      expect(root.status).toBe(200)
+      expect(root.body).toContain("<title>dashboard</title>")
       expect(api.status).toBe(200)
+    })))
+
+  it.effect("serves the page at the dashboard's other paths, which the page routes", () =>
+    node(Effect.gen(function*() {
+      const app = yield* withPage
+      const [risks, unknown, script] = yield* Effect.all([page("/risks?as_of=2026-12-29"), page("/nowhere"), raw("/main.js")])
+        .pipe(Effect.provide(app))
+      expect(risks.status).toBe(200)
+      expect(risks.body).toContain("<title>dashboard</title>")
+      expect(unknown.body).toContain("<title>dashboard</title>")
+      // A missing file that is not a page stays missing.
+      expect(script.status).toBe(404)
     })))
 
   it.effect("refuses the page to another Host too", () =>

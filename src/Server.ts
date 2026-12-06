@@ -134,7 +134,9 @@ export const app = (host: string, options: {
   readonly disableListenLog?: boolean
 } = {}) => {
   const { web, ...serveOptions } = options
-  const routes = web === undefined ? ApiLive : Layer.merge(ApiLive, HttpStaticServer.layer({ root: web }))
+  // `spa`: a path that is not a file, such as `/risks`, gets `index.html`, and
+  // the page routes it, so a link or a reload opens the right page.
+  const routes = web === undefined ? ApiLive : Layer.merge(ApiLive, HttpStaticServer.layer({ root: web, spa: true }))
   return HttpRouter.serve(routes, { ...serveOptions, middleware: ownHostOnly(host) })
 }
 

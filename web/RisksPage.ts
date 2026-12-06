@@ -1,12 +1,12 @@
 /**
- * The risks, as of the dashboard's date: each risk's gross and net rating,
- * the controls that treat it, and whether that day's evidence supports the
- * net rating. A child of `Dashboard`, which passes the date down; it holds no
- * state of its own, so its Model is `null`.
+ * The risks page, at `/risks`: each risk's gross and net rating, the controls
+ * that treat it, and whether that day's evidence supports the net rating. The
+ * date comes from the URL, through `App`, as a prop; the page holds no state
+ * of its own, so its Model is `null`.
  */
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { Component, UiSchema } from "effect/ui"
+import { Component, Head, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type * as StatusData from "../src/StatusData.js"
 import { Badge } from "./Badge.js"
@@ -47,12 +47,12 @@ const Entity = <M>(h: Html.H<M>, entity: StatusData.EntityRisksData) =>
     ))
   )
 
-export const RiskTableNoDeps = Html.component({
-  name: "RiskTable",
-  /** The dashboard's date; `null` follows today. */
+export const RisksPageNoDeps = Html.component({
+  name: "RisksPage",
+  /** The date from the URL; `null` follows today. */
   props: Schema.Struct({ asOf: Schema.NullOr(Schema.String) }),
   model: Schema.Null,
-  // Nothing happens here: the date changes in the parent, and comes as a prop.
+  // Nothing happens here: the date changes in the URL, and comes as a prop.
   message: UiSchema.TaggedEnum({}),
   queries: {
     risks: { query: GetRisks, args: ({ props }) => ({ as_of: props.asOf }) }
@@ -60,9 +60,10 @@ export const RiskTableNoDeps = Html.component({
 }).make({
   init: () => null,
   update: {},
+  head: () => [Head.title("Risks")],
   view: (h) =>
-    h.section.attr("aria-label", "Risks").children(
-      h.h2("Risks"),
+    h.section.attr("aria-labelledby", "risks-heading").children(
+      h.h1.attr("id", "risks-heading").children("Risks"),
       AsyncResult.match(h.queries.risks, {
         onInitial: () => h.p("Loading the risks…"),
         onFailure: (failed) =>
@@ -81,5 +82,5 @@ export const RiskTableNoDeps = Html.component({
     )
 })
 
-/** The risk table with its query; it needs only an `HttpClient`. */
-export const RiskTable = RiskTableNoDeps.pipe(Component.provide(GetRisks.layer))
+/** The risks page with its query; it needs only an `HttpClient`. */
+export const RisksPage = RisksPageNoDeps.pipe(Component.provide(GetRisks.layer))
