@@ -15,6 +15,8 @@
     "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "abos": "node dist/bin.js",
     "dev:web": "vite --config web/vite.config.ts",
+    "dev:worker": "pnpm build && alchemy dev",
+    "worker:register": "node scripts/worker-register.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "lint": "oxlint --type-aware --deny-warnings",
     "test": "vitest run",
@@ -28,9 +30,12 @@
     "smol-toml": "1.9.1"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@effect/sql-d1": "4.2.0",
     "@effect/ui-devtools": "4.2.0",
     "@effect/vitest": "4.2.0",
     "@types/node": "^22.20.7",
+    "alchemy": "2.0.0-beta.88",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "^7.0.2",
