@@ -240,13 +240,21 @@ const inconsistency = (raw: typeof RawRegister.Type): string | undefined => {
  */
 export const load = Effect.fn("Register.load")(function*(path: string) {
   const fs = yield* FileSystem.FileSystem
+  const text = yield* fs.readFileString(path).pipe(
+    Effect.mapError((cause) => new ConfigError({ message: "the policy register cannot be read", path, cause }))
+  )
+  return yield* parseText(text, path)
+})
+
+/**
+ * The register in `text`, the TOML of `register.toml`; `path` names it in a
+ * refusal. For a runtime without files (a Worker), which ships the text.
+ */
+export const parseText = Effect.fn("Register.parseText")(function*(text: string, path: string) {
   // `cause` is optional: an inconsistency (below) has nothing underneath it.
   const refuse = (message: string, cause?: unknown) =>
     new ConfigError(cause === undefined ? { message, path } : { message, path, cause })
 
-  const text = yield* fs.readFileString(path).pipe(
-    Effect.mapError((cause) => refuse("the policy register cannot be read", cause))
-  )
   const toml = yield* Effect.try({
     try: () => parse(text),
     catch: (cause) => refuse("the policy register is not valid TOML", cause)

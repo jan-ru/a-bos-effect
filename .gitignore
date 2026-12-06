@@ -1,3 +1,5 @@
 node_modules/
 dist/
 coverage/
+# Alchemy's state and local Cloudflare emulation (alchemy dev)
+.alchemy/
