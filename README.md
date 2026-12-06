@@ -13,7 +13,7 @@ the same answers.
 | Phase | What | Learns |
 |---|---|---|
 | 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI ✅ | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
-| 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), then a status/KCI and risk dashboard | `HttpApi`, Model/update/Commands, Schemas shared by client and server |
+| 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), status dashboard ✅, then risks and polish | `HttpApi`, Model/update/Commands, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
 Phase 3 uses **made-up data only**: client data never leaves `FT_DATA_DIR` (finance-tools ADR-088).
@@ -35,6 +35,7 @@ The PDF report (reportlab) is out of scope.
 | `src/StatusData.ts` | (none) | the snapshot's JSON as a `Schema`: `View.asData` returns it, the API sends it, the dashboard will decode it |
 | `src/Settings.ts` | `app_config` | `FT_DATA_DIR`, the register and today's date, shared by the CLI and the server |
 | `src/Api.ts`, `src/Server.ts` | (none) | an `HttpApi` with one read-only endpoint, `GET /api/status?as_of=`, and its Node server. A "no" is `200` with `ok: false`; settings that cannot be read are `503` with the message only |
+| `web/` | (none) | the status dashboard: one `effect/ui` component (`Dashboard.ts`) whose `GetStatus` query calls the API through `HttpApiClient`, so the browser decodes with the server's `StatusData` Schema. Built by Vite into `dist/web`, which `abos serve` serves at `/` |
 | `src/Cli.ts`, `src/bin.ts` | `abos/cli.py`, `errors`, `app_config.cli_boundary` | `effect/cli` commands; `main` is the one boundary and returns the exit code (ADR-077). Settings come from the `ConfigProvider`, the time from the `Clock`, output from the `Console`, so tests provide them instead of monkeypatching. `FT_DATA_DIR` is required; `ABOS_REGISTER` defaults to the fixture register |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
@@ -47,10 +48,12 @@ pnpm check         # tsc --noEmit, oxlint, then vitest
 pnpm lint          # oxlint, type-aware (.oxlintrc.json)
 pnpm test          # tests only
 pnpm audit         # known vulnerabilities in the locked dependencies
-pnpm build         # compile src/ to dist/
+pnpm build         # compile src/ to dist/, and the dashboard to dist/web
+pnpm dev:web       # the dashboard with reloading; /api goes to an abos serve on 8787
 
 FT_DATA_DIR=/path/to/data pnpm abos controls status --format json
-FT_DATA_DIR=/path/to/data pnpm abos serve      # http://127.0.0.1:8787/api/status?as_of=2026-12-29
+FT_DATA_DIR=/path/to/data pnpm abos serve      # the dashboard at http://127.0.0.1:8787/
+                                               # the API at /api/status?as_of=2026-12-29
 ```
 
 `abos serve` listens on `127.0.0.1` unless `--host` says otherwise, and warns when it does: the

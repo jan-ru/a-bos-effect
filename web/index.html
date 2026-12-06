@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>a-bos · control status</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: #ffffff;
+        --ink: #0b0b0b;
+        --ink-muted: #555555;
+        --rule: #dddddd;
+        /* The status palette: a tone marks the icon and the border, never the text. */
+        --good: #0aac23;
+        --warning: #fbb315;
+        --serious: #f18a59;
+        --critical: #dc3c3d;
+        --neutral: #8a8a8a;
+        font: 15px/1.45 system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --surface: #191919; --ink: #f2f2f2; --ink-muted: #b0b0b0; --rule: #3a3a3a; }
+      }
+      body { margin: 0; background: var(--surface); color: var(--ink); }
+      main { max-width: 72rem; margin: 0 auto; padding: 1.5rem; }
+      header { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+      h1 { margin: 0 auto 0 0; font-size: 1.4rem; }
+      h2 { margin: 2rem 0 0.5rem; font-size: 1.2rem; }
+      h3 { margin: 1.25rem 0 0.25rem; font-size: 1rem; }
+      input, button { font: inherit; }
+      .summary { margin: 1.25rem 0 0; padding: 0.6rem 0.9rem; border-left: 4px solid var(--tone); }
+      table { border-collapse: collapse; width: 100%; margin-top: 1rem; font-variant-numeric: tabular-nums; }
+      caption { text-align: left; font-weight: 600; padding-bottom: 0.25rem; }
+      th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--rule); }
+      thead th { color: var(--ink-muted); font-weight: 500; }
+      tbody th { font-weight: 400; }
+      .badge { display: inline-block; padding: 0 0.45rem; border: 1px solid var(--tone); border-radius: 4px; white-space: nowrap; }
+      .badge > [aria-hidden] { color: var(--tone); font-weight: 700; }
+      [aria-busy="true"] { opacity: 0.6; }
+      [role="alert"] { border-left: 4px solid var(--critical); padding-left: 0.9rem; }
+      .tone-good { --tone: var(--good); }
+      .tone-warning { --tone: var(--warning); }
+      .tone-serious { --tone: var(--serious); }
+      .tone-critical { --tone: var(--critical); }
+      .tone-neutral { --tone: var(--neutral); }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -9,10 +9,18 @@
  */
 import { NodeHttpServer } from "@effect/platform-node"
 import { Effect, Layer } from "effect"
-import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
+import {
+  HttpMiddleware,
+  HttpRouter,
+  HttpServer,
+  HttpServerRequest,
+  HttpServerResponse,
+  HttpStaticServer
+} from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { NetAddress } from "effect/net"
 import { createServer } from "node:http"
+import { fileURLToPath } from "node:url"
 import { AbosApi, type StatusAnswer, Unavailable } from "./Api.js"
 import type { ConfigError, StorageError } from "./Errors.js"
 import * as Settings from "./Settings.js"
@@ -89,13 +97,25 @@ const ownHostOnly = (host: string) =>
     })
   )
 
+/** The built dashboard, `dist/web`: next to this module once compiled to `dist/Server.js`. */
+export const WEB_ROOT = fileURLToPath(new URL("./web/", import.meta.url))
+
 /**
  * The API on whichever `HttpServer` is provided, refusing any `Host` but
- * `host`'s and the loopback names. `options` as `HttpRouter.serve` takes them.
+ * `host`'s and the loopback names. With `web`, the files under it are served
+ * too, `/` being its `index.html`: the dashboard, on the API's own origin.
+ * The other options as `HttpRouter.serve` takes them.
  */
-export const app = (host: string, options: { readonly disableLogger?: boolean; readonly disableListenLog?: boolean } = {}) =>
-  HttpRouter.serve(ApiLive, { ...options, middleware: ownHostOnly(host) })
+export const app = (host: string, options: {
+  readonly web?: string
+  readonly disableLogger?: boolean
+  readonly disableListenLog?: boolean
+} = {}) => {
+  const { web, ...serveOptions } = options
+  const routes = web === undefined ? ApiLive : Layer.merge(ApiLive, HttpStaticServer.layer({ root: web }))
+  return HttpRouter.serve(routes, { ...serveOptions, middleware: ownHostOnly(host) })
+}
 
-/** Serve the API with Node's HTTP server on `host:port`. */
+/** Serve the API and the dashboard with Node's HTTP server on `host:port`. */
 export const layer = (options: { readonly host: string; readonly port: number }) =>
-  app(options.host).pipe(Layer.provide(NodeHttpServer.layer(createServer, options)))
+  app(options.host, { web: WEB_ROOT }).pipe(Layer.provide(NodeHttpServer.layer(createServer, options)))
