@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:abos="https://github.com/jan-ru/a-bos-effect/bpmn"
+                  id="definitions.telco.lb-monthly"
+                  targetNamespace="https://github.com/jan-ru/a-bos-effect/processes/telco.lb-monthly"
+                  exporter="a-bos-effect (derived from register.toml and the procedures)"
+                  exporterVersion="1">
+  <bpmn:collaboration id="collaboration.telco.lb-monthly">
+    <bpmn:participant id="participant.telco.lb-monthly" name="LB wage tax, monthly (Telco B.V.)" processRef="telco.lb-monthly" />
+    <bpmn:participant id="participant.telco.lb-yearend" name="LB year-end check, annual (Telco B.V.)" processRef="telco.lb-yearend" />
+  </bpmn:collaboration>
+  <bpmn:process id="telco.lb-monthly" name="LB wage tax, monthly (Telco B.V.)" isExecutable="false">
+    <bpmn:documentation>One run per month. Deadline: one month after the period (deadline_months_after = 1); the checks run 5 working days before it. Derived from register.toml controls telco.tax-filing-check.lb and telco.tax-payment-check.lb, indicator telco.tax-checks-on-time, and Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md).</bpmn:documentation>
+    <bpmn:laneSet id="telco.lb-monthly.lanes">
+      <bpmn:lane id="telco.lb-monthly.lane.provider" name="Payroll service provider">
+        <bpmn:flowNodeRef>telco.lb-monthly.month-ended</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.prepare-and-file-return</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.lb-monthly.lane.md" name="Managing director">
+        <bpmn:flowNodeRef>telco.lb-monthly.approve-and-pay</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.log-in-to-portal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.file-or-pay</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.run-missed</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.resolve-breach</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.breach-resolved</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.lb-monthly.lane.controller" name="Controller">
+        <bpmn:flowNodeRef>telco.lb-monthly.run-date-reached</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.see-what-is-due</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.escalate-fail</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.escalate-missed-run</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.lb-monthly.lane.agent" name="Software agent">
+        <bpmn:flowNodeRef>telco.tax-filing-check.lb</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.tax-payment-check.lb</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.checks-pass</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-monthly.done</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="telco.lb-monthly.month-ended" name="Month ended" abos:kind="activity" abos:source="register.toml schedule period = month">
+      <bpmn:outgoing>telco.lb-monthly.flow-1</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.lb-monthly.month-ended.definition" />
+    </bpmn:startEvent>
+    <bpmn:task id="telco.lb-monthly.prepare-and-file-return" name="Prepare and file the LB return" abos:kind="activity" abos:source="register.toml control telco.tax-filing-check.lb, preparer = payroll-service-provider" abos:inferred="true">
+      <bpmn:documentation>Inferred: the register names the provider as preparer; how it prepares and files is outside a-bos.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-1</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-2</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:userTask id="telco.lb-monthly.approve-and-pay" name="Approve and pay the LB due" abos:kind="activity" abos:source="register.toml control telco.tax-payment-check.lb, preparer = managing-director" abos:inferred="true">
+      <bpmn:documentation>Inferred order: paid after the return is filed; due with the filing.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-2</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-3</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateCatchEvent id="telco.lb-monthly.run-date-reached" name="Run date: deadline minus 5 working days" abos:kind="activity" abos:source="register.toml control schedule (ADR-117)">
+      <bpmn:documentation>deadline_months_after = 1, run_working_days_before = 5 (NL working days, src/Workdays.ts)</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-3</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-4</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.lb-monthly.run-date-reached.definition" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="telco.lb-monthly.see-what-is-due" name="See what is due (abos controls status)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 1">
+      <bpmn:incoming>telco.lb-monthly.flow-4</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.lb-monthly.log-in-to-portal" name="Log in to the tax portal (eHerkenning)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 2">
+      <bpmn:documentation>The login gives the software agent access only; the agent reads the status and takes the screenprint.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-5</bpmn:incoming>
+      <bpmn:incoming>telco.lb-monthly.flow-14</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-6</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="telco.tax-filing-check.lb" name="Filing check: LB return filed by the deadline?" abos:kind="control" abos:control="telco.tax-filing-check.lb" abos:period="month">
+      <bpmn:documentation>register.toml control telco.tax-filing-check.lb; Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), steps 3-6. Evidence: screenprint (tax number, period, submission date, screenprint date).</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-6</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-8</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="telco.lb-monthly.data-7"><bpmn:targetRef>telco.lb-monthly.evidence-store</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="telco.tax-payment-check.lb" name="Payment check: LB paid or scheduled by the due date?" abos:kind="control" abos:control="telco.tax-payment-check.lb" abos:period="month">
+      <bpmn:documentation>register.toml control telco.tax-payment-check.lb; Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), steps 3-6. The managing director confirms a scheduled payment.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-8</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-10</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="telco.lb-monthly.data-9"><bpmn:targetRef>telco.lb-monthly.evidence-store</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="telco.lb-monthly.checks-pass" name="Both checks pass?" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 5">
+      <bpmn:incoming>telco.lb-monthly.flow-10</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-11</bpmn:outgoing>
+      <bpmn:outgoing>telco.lb-monthly.flow-12</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="telco.lb-monthly.done" name="Evaluations recorded (ControlEvaluated)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 6">
+      <bpmn:incoming>telco.lb-monthly.flow-11</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="telco.lb-monthly.escalate-fail" name="Escalate the fail (same day)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7" abos:inferred="true">
+      <bpmn:documentation>Inferred: the procedure says 'escalate the same day' without naming who escalates; the controller owns the checks and judges an exception.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-12</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-13</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.lb-monthly.file-or-pay" name="Have the return filed, or pay" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7">
+      <bpmn:incoming>telco.lb-monthly.flow-13</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-14</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="telco.lb-monthly.run-missed" name="Run date + 2 working days, nothing recorded" attachedToRef="telco.lb-monthly.log-in-to-portal" cancelActivity="false" abos:kind="activity" abos:source="register.toml indicator telco.tax-checks-on-time" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>KCI telco.tax-checks-on-time: grace_working_days = 2. Breach is computed (KCIBreached), never recorded.</bpmn:documentation>
+      <bpmn:outgoing>telco.lb-monthly.flow-15</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.lb-monthly.run-missed.definition" />
+    </bpmn:boundaryEvent>
+    <bpmn:userTask id="telco.lb-monthly.escalate-missed-run" name="Escalate the missed run (KCI breached)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 1" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:incoming>telco.lb-monthly.flow-15</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-16</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.lb-monthly.resolve-breach" name="Resolve the breach (abos indicators resolve)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 3" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>Only after the late evaluation is recorded (ADR-119 §4). Recording it late does not end the breach.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-monthly.flow-16</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-monthly.flow-17</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="telco.lb-monthly.breach-resolved" name="Breach resolved (BreachResolved)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run'">
+      <bpmn:incoming>telco.lb-monthly.flow-17</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-1" sourceRef="telco.lb-monthly.month-ended" targetRef="telco.lb-monthly.prepare-and-file-return" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-2" sourceRef="telco.lb-monthly.prepare-and-file-return" targetRef="telco.lb-monthly.approve-and-pay" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-3" sourceRef="telco.lb-monthly.approve-and-pay" targetRef="telco.lb-monthly.run-date-reached" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-4" sourceRef="telco.lb-monthly.run-date-reached" targetRef="telco.lb-monthly.see-what-is-due" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-5" sourceRef="telco.lb-monthly.see-what-is-due" targetRef="telco.lb-monthly.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-6" sourceRef="telco.lb-monthly.log-in-to-portal" targetRef="telco.tax-filing-check.lb" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-8" sourceRef="telco.tax-filing-check.lb" targetRef="telco.tax-payment-check.lb" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-10" sourceRef="telco.tax-payment-check.lb" targetRef="telco.lb-monthly.checks-pass" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-11" name="Yes" sourceRef="telco.lb-monthly.checks-pass" targetRef="telco.lb-monthly.done" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-12" name="No" sourceRef="telco.lb-monthly.checks-pass" targetRef="telco.lb-monthly.escalate-fail" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-13" sourceRef="telco.lb-monthly.escalate-fail" targetRef="telco.lb-monthly.file-or-pay" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-14" name="Re-check (--supersedes)" sourceRef="telco.lb-monthly.file-or-pay" targetRef="telco.lb-monthly.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-15" sourceRef="telco.lb-monthly.run-missed" targetRef="telco.lb-monthly.escalate-missed-run" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-16" sourceRef="telco.lb-monthly.escalate-missed-run" targetRef="telco.lb-monthly.resolve-breach" />
+    <bpmn:sequenceFlow id="telco.lb-monthly.flow-17" sourceRef="telco.lb-monthly.resolve-breach" targetRef="telco.lb-monthly.breach-resolved" />
+    <bpmn:dataStoreReference id="telco.lb-monthly.evidence-store" name="Evidence store: screenprint + SHA-256 (local, FT_DATA_DIR)" />
+  </bpmn:process>
+  <bpmn:process id="telco.lb-yearend" name="LB year-end check, annual (Telco B.V.)" isExecutable="false">
+    <bpmn:documentation>The LB returns of the year checked for correctness while the financial statements are compiled. Derived from register.toml control telco.tax-return-yearend-check.lb and Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md).</bpmn:documentation>
+    <bpmn:laneSet id="telco.lb-yearend.lanes">
+      <bpmn:lane id="telco.lb-yearend.lane.accountant" name="External accountant">
+        <bpmn:flowNodeRef>telco.lb-yearend.compilation-started</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.tax-return-yearend-check.lb</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-yearend.difference-over-tolerance</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.lb-yearend.statements-signed</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.lb-yearend.lane.md" name="Managing director">
+        <bpmn:flowNodeRef>telco.lb-yearend.file-correction</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="telco.lb-yearend.compilation-started" name="Financial statements being compiled" abos:kind="activity" abos:source="register.toml schedule trigger financial-statements-compiled">
+      <bpmn:outgoing>telco.lb-yearend.flow-1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="telco.tax-return-yearend-check.lb" name="Compare the twelve LB returns with the payroll and the ledger" abos:kind="control" abos:control="telco.tax-return-yearend-check.lb" abos:period="year">
+      <bpmn:documentation>register.toml control telco.tax-return-yearend-check.lb; Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), steps 1-2. Tolerance EUR 500.</bpmn:documentation>
+      <bpmn:incoming>telco.lb-yearend.flow-1</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-yearend.flow-2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="telco.lb-yearend.difference-over-tolerance" name="Difference of EUR 500 or more?" abos:kind="activity" abos:source="Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), step 2">
+      <bpmn:incoming>telco.lb-yearend.flow-2</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-yearend.flow-3</bpmn:outgoing>
+      <bpmn:outgoing>telco.lb-yearend.flow-4</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="telco.lb-yearend.file-correction" name="Correct the earlier LB return concerned" abos:kind="activity" abos:source="Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), step 3">
+      <bpmn:incoming>telco.lb-yearend.flow-3</bpmn:incoming>
+      <bpmn:outgoing>telco.lb-yearend.flow-5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="telco.lb-yearend.statements-signed" name="Signed financial statements kept as evidence" abos:kind="activity" abos:source="Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), step 4">
+      <bpmn:incoming>telco.lb-yearend.flow-4</bpmn:incoming>
+      <bpmn:incoming>telco.lb-yearend.flow-5</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="telco.lb-yearend.flow-1" sourceRef="telco.lb-yearend.compilation-started" targetRef="telco.tax-return-yearend-check.lb" />
+    <bpmn:sequenceFlow id="telco.lb-yearend.flow-2" sourceRef="telco.tax-return-yearend-check.lb" targetRef="telco.lb-yearend.difference-over-tolerance" />
+    <bpmn:sequenceFlow id="telco.lb-yearend.flow-3" name="Yes" sourceRef="telco.lb-yearend.difference-over-tolerance" targetRef="telco.lb-yearend.file-correction" />
+    <bpmn:sequenceFlow id="telco.lb-yearend.flow-4" name="No" sourceRef="telco.lb-yearend.difference-over-tolerance" targetRef="telco.lb-yearend.statements-signed" />
+    <bpmn:sequenceFlow id="telco.lb-yearend.flow-5" sourceRef="telco.lb-yearend.file-correction" targetRef="telco.lb-yearend.statements-signed" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="diagram.telco.lb-monthly" name="LB wage tax, monthly">
+    <bpmndi:BPMNPlane id="plane.telco.lb-monthly" bpmnElement="collaboration.telco.lb-monthly">
+      <bpmndi:BPMNShape id="participant.telco.lb-monthly.di" bpmnElement="participant.telco.lb-monthly" isHorizontal="true">
+        <dc:Bounds x="80" y="40" width="1820" height="650" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.lane.provider.di" bpmnElement="telco.lb-monthly.lane.provider" isHorizontal="true">
+        <dc:Bounds x="110" y="40" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.lane.md.di" bpmnElement="telco.lb-monthly.lane.md" isHorizontal="true">
+        <dc:Bounds x="110" y="190" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.lane.controller.di" bpmnElement="telco.lb-monthly.lane.controller" isHorizontal="true">
+        <dc:Bounds x="110" y="340" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.lane.agent.di" bpmnElement="telco.lb-monthly.lane.agent" isHorizontal="true">
+        <dc:Bounds x="110" y="490" width="1790" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.month-ended.di" bpmnElement="telco.lb-monthly.month-ended">
+        <dc:Bounds x="192" y="97" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="150" y="139" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.prepare-and-file-return.di" bpmnElement="telco.lb-monthly.prepare-and-file-return">
+        <dc:Bounds x="310" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.approve-and-pay.di" bpmnElement="telco.lb-monthly.approve-and-pay">
+        <dc:Bounds x="475" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.run-date-reached.di" bpmnElement="telco.lb-monthly.run-date-reached">
+        <dc:Bounds x="687" y="397" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="645" y="439" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.see-what-is-due.di" bpmnElement="telco.lb-monthly.see-what-is-due">
+        <dc:Bounds x="805" y="373" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.log-in-to-portal.di" bpmnElement="telco.lb-monthly.log-in-to-portal">
+        <dc:Bounds x="970" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-filing-check.lb.di" bpmnElement="telco.tax-filing-check.lb">
+        <dc:Bounds x="1135" y="518" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-payment-check.lb.di" bpmnElement="telco.tax-payment-check.lb">
+        <dc:Bounds x="1300" y="518" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.checks-pass.di" bpmnElement="telco.lb-monthly.checks-pass">
+        <dc:Bounds x="1505" y="535" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1470" y="591" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.done.di" bpmnElement="telco.lb-monthly.done">
+        <dc:Bounds x="1677" y="542" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1635" y="584" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.escalate-fail.di" bpmnElement="telco.lb-monthly.escalate-fail">
+        <dc:Bounds x="1465" y="373" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.file-or-pay.di" bpmnElement="telco.lb-monthly.file-or-pay">
+        <dc:Bounds x="1465" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.run-missed.di" bpmnElement="telco.lb-monthly.run-missed">
+        <dc:Bounds x="1052" y="289" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1092" y="323" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.escalate-missed-run.di" bpmnElement="telco.lb-monthly.escalate-missed-run">
+        <dc:Bounds x="1135" y="373" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.resolve-breach.di" bpmnElement="telco.lb-monthly.resolve-breach">
+        <dc:Bounds x="1135" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.breach-resolved.di" bpmnElement="telco.lb-monthly.breach-resolved">
+        <dc:Bounds x="1347" y="247" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1305" y="289" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-monthly.evidence-store.di" bpmnElement="telco.lb-monthly.evidence-store">
+        <dc:Bounds x="1258" y="620" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1314" y="631" width="130" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-1.di" bpmnElement="telco.lb-monthly.flow-1">
+        <di:waypoint x="228" y="115" />
+        <di:waypoint x="310" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-2.di" bpmnElement="telco.lb-monthly.flow-2">
+        <di:waypoint x="440" y="115" />
+        <di:waypoint x="458" y="115" />
+        <di:waypoint x="458" y="265" />
+        <di:waypoint x="475" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-3.di" bpmnElement="telco.lb-monthly.flow-3">
+        <di:waypoint x="605" y="265" />
+        <di:waypoint x="646" y="265" />
+        <di:waypoint x="646" y="415" />
+        <di:waypoint x="687" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-4.di" bpmnElement="telco.lb-monthly.flow-4">
+        <di:waypoint x="723" y="415" />
+        <di:waypoint x="805" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-5.di" bpmnElement="telco.lb-monthly.flow-5">
+        <di:waypoint x="935" y="415" />
+        <di:waypoint x="952" y="415" />
+        <di:waypoint x="952" y="265" />
+        <di:waypoint x="970" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-6.di" bpmnElement="telco.lb-monthly.flow-6">
+        <di:waypoint x="1000" y="307" />
+        <di:waypoint x="1000" y="560" />
+        <di:waypoint x="1135" y="560" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-8.di" bpmnElement="telco.lb-monthly.flow-8">
+        <di:waypoint x="1265" y="560" />
+        <di:waypoint x="1300" y="560" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-10.di" bpmnElement="telco.lb-monthly.flow-10">
+        <di:waypoint x="1430" y="560" />
+        <di:waypoint x="1505" y="560" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-11.di" bpmnElement="telco.lb-monthly.flow-11">
+        <di:waypoint x="1555" y="560" />
+        <di:waypoint x="1677" y="560" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1561" y="542" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-12.di" bpmnElement="telco.lb-monthly.flow-12">
+        <di:waypoint x="1530" y="535" />
+        <di:waypoint x="1530" y="457" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1536" y="489" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-13.di" bpmnElement="telco.lb-monthly.flow-13">
+        <di:waypoint x="1530" y="373" />
+        <di:waypoint x="1530" y="307" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-14.di" bpmnElement="telco.lb-monthly.flow-14">
+        <di:waypoint x="1530" y="223" />
+        <di:waypoint x="1530" y="204" />
+        <di:waypoint x="1035" y="204" />
+        <di:waypoint x="1035" y="223" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1047" y="186" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-15.di" bpmnElement="telco.lb-monthly.flow-15">
+        <di:waypoint x="1070" y="325" />
+        <di:waypoint x="1070" y="415" />
+        <di:waypoint x="1135" y="415" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-16.di" bpmnElement="telco.lb-monthly.flow-16">
+        <di:waypoint x="1200" y="373" />
+        <di:waypoint x="1200" y="307" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.flow-17.di" bpmnElement="telco.lb-monthly.flow-17">
+        <di:waypoint x="1265" y="265" />
+        <di:waypoint x="1347" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.data-7.di" bpmnElement="telco.lb-monthly.data-7">
+        <di:waypoint x="1200" y="602" />
+        <di:waypoint x="1270" y="620" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-monthly.data-9.di" bpmnElement="telco.lb-monthly.data-9">
+        <di:waypoint x="1365" y="602" />
+        <di:waypoint x="1294" y="620" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="participant.telco.lb-yearend.di" bpmnElement="participant.telco.lb-yearend" isHorizontal="true">
+        <dc:Bounds x="80" y="730" width="995" height="300" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-yearend.lane.accountant.di" bpmnElement="telco.lb-yearend.lane.accountant" isHorizontal="true">
+        <dc:Bounds x="110" y="730" width="965" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-yearend.lane.md.di" bpmnElement="telco.lb-yearend.lane.md" isHorizontal="true">
+        <dc:Bounds x="110" y="880" width="965" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-yearend.compilation-started.di" bpmnElement="telco.lb-yearend.compilation-started">
+        <dc:Bounds x="192" y="787" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="150" y="829" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-return-yearend-check.lb.di" bpmnElement="telco.tax-return-yearend-check.lb">
+        <dc:Bounds x="310" y="763" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-yearend.difference-over-tolerance.di" bpmnElement="telco.lb-yearend.difference-over-tolerance">
+        <dc:Bounds x="515" y="780" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="480" y="836" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-yearend.file-correction.di" bpmnElement="telco.lb-yearend.file-correction">
+        <dc:Bounds x="640" y="913" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.lb-yearend.statements-signed.di" bpmnElement="telco.lb-yearend.statements-signed">
+        <dc:Bounds x="852" y="787" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="810" y="829" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="telco.lb-yearend.flow-1.di" bpmnElement="telco.lb-yearend.flow-1">
+        <di:waypoint x="228" y="805" />
+        <di:waypoint x="310" y="805" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-yearend.flow-2.di" bpmnElement="telco.lb-yearend.flow-2">
+        <di:waypoint x="440" y="805" />
+        <di:waypoint x="515" y="805" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-yearend.flow-3.di" bpmnElement="telco.lb-yearend.flow-3">
+        <di:waypoint x="540" y="830" />
+        <di:waypoint x="540" y="955" />
+        <di:waypoint x="640" y="955" />
+        <bpmndi:BPMNLabel><dc:Bounds x="546" y="886" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-yearend.flow-4.di" bpmnElement="telco.lb-yearend.flow-4">
+        <di:waypoint x="565" y="805" />
+        <di:waypoint x="852" y="805" />
+        <bpmndi:BPMNLabel><dc:Bounds x="571" y="787" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.lb-yearend.flow-5.di" bpmnElement="telco.lb-yearend.flow-5">
+        <di:waypoint x="770" y="955" />
+        <di:waypoint x="811" y="955" />
+        <di:waypoint x="811" y="805" />
+        <di:waypoint x="852" y="805" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
