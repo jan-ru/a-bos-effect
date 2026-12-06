@@ -205,7 +205,7 @@ export const correct = Effect.fn("Resolutions.correct")(function*(c: Correction)
 })
 
 /** A row of `resolution` as `current` reads it; the read-only client returns camelCase names. */
-const StoredResolution = Schema.Struct({
+export const StoredResolution = Schema.Struct({
   id: Schema.Int,
   indicator: Schema.String,
   control: Schema.String,
@@ -215,39 +215,30 @@ const StoredResolution = Schema.Struct({
   recordedAt: Schema.DateTimeUtcFromString,
   supersedes: Schema.NullOr(Schema.Int)
 })
-type StoredResolution = typeof StoredResolution.Type
+export type StoredResolution = typeof StoredResolution.Type
 
-const allResolutions = SqlSchema.findAll({
-  Request: Schema.Void,
+/** The rows of `resolution`, oldest first: every row, or only `entity`'s (see `Store.evaluationRows`). */
+export const resolutionRows = SqlSchema.findAll({
+  Request: Schema.UndefinedOr(Schema.String),
   Result: StoredResolution,
-  execute: () =>
+  execute: (entity) =>
     Effect.gen(function*() {
       const sql = yield* SqlClient.SqlClient
-      return yield* sql`
-        SELECT id, indicator, control, period, resolved_by, note, recorded_at, supersedes
-        FROM resolution ORDER BY id`
+      return yield* entity === undefined
+        ? sql`
+          SELECT id, indicator, control, period, resolved_by, note, recorded_at, supersedes
+          FROM resolution ORDER BY id`
+        : sql`
+          SELECT id, indicator, control, period, resolved_by, note, recorded_at, supersedes
+          FROM resolution WHERE entity = ${entity} ORDER BY id`
     })
 })
 
 /**
- * Every breach's current resolution recorded by `asOf`, in the order the
- * breaches were first resolved; none without a file. The file is opened
- * read-only and never created.
+ * Of `all`, every breach's current resolution recorded by `asOf`, in the order
+ * the breaches were first resolved.
  */
-export const current = Effect.fn("Resolutions.current")(function*(controlsDir: string, asOf: IsoDate) {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const file = path.join(controlsDir, FILE)
-  if (!(yield* Store.isFile(fs, file))) return [] as ReadonlyArray<Resolution>
-
-  const all = yield* allResolutions().pipe(
-    Effect.catchTags({
-      SqlError: (cause) => Effect.fail(new StorageError({ message: "the resolution file cannot be read", path: file, cause })),
-      SchemaError: (cause) =>
-        Effect.fail(new StorageError({ message: "the resolution file has a row of the wrong shape", path: file, cause }))
-    }),
-    Effect.provide(Store.openReadOnly(file))
-  )
+export const standing = (all: ReadonlyArray<StoredResolution>, asOf: IsoDate): ReadonlyArray<Resolution> => {
   const rows = all.filter((r) => Store.recordedBy(r.recordedAt, asOf))
   const correctionOf = new Map<number, StoredResolution>(
     rows.flatMap((r) => (r.supersedes === null ? [] : [[r.supersedes, r] as const]))
@@ -267,4 +258,26 @@ export const current = Effect.fn("Resolutions.current")(function*(controlsDir: s
         recordedAt: original.recordedAt
       }
     })
+}
+
+/**
+ * Every breach's current resolution recorded by `asOf`, in the order the
+ * breaches were first resolved; none without a file. The file is opened
+ * read-only and never created.
+ */
+export const current = Effect.fn("Resolutions.current")(function*(controlsDir: string, asOf: IsoDate) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(controlsDir, FILE)
+  if (!(yield* Store.isFile(fs, file))) return [] as ReadonlyArray<Resolution>
+
+  const all = yield* resolutionRows(undefined).pipe(
+    Effect.catchTags({
+      SqlError: (cause) => Effect.fail(new StorageError({ message: "the resolution file cannot be read", path: file, cause })),
+      SchemaError: (cause) =>
+        Effect.fail(new StorageError({ message: "the resolution file has a row of the wrong shape", path: file, cause }))
+    }),
+    Effect.provide(Store.openReadOnly(file))
+  )
+  return standing(all, asOf)
 })

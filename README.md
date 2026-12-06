@@ -14,7 +14,7 @@ the same answers.
 |---|---|---|
 | 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI ✅ | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), status dashboard ✅, risks (`GET /api/risks` and the risk table) ✅, routing (`/`, `/risks`, the date in the URL) ✅ | `HttpApi`, Model/update/Commands, queries, `Route` and `Router`, Schemas shared by client and server |
-| 3. Alchemy | the records behind a service ✅, then deploy to Cloudflare (Workers + D1) | infrastructure as Effects; one domain on two platforms |
+| 3. Alchemy | the records behind a service ✅, the records in one SQL database ✅, then deploy to Cloudflare (Workers + D1) | infrastructure as Effects; one domain on two platforms |
 
 Phase 3 uses **made-up data only**: client data never leaves `FT_DATA_DIR` (finance-tools ADR-088).
 The PDF report (reportlab) is out of scope.
@@ -30,7 +30,7 @@ The PDF report (reportlab) is out of scope.
 | `src/Assessments.ts` | `abos/assessments.py` | a second store, `AssessmentStore`, built by the same `Store.storeLayer`; a command can hold both stores at once |
 | `src/Resolutions.ts` | `abos/resolutions.py` | the third store, `ResolutionStore`; a correction replaces the note and keeps the breach and when it ended |
 | `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only gathering a report is an Effect, reading through `Records` |
-| `src/Records.ts` | (none) | what a report reads about an entity (its three stores, and whether its evidence holds) as a service; `files` reads them under `FT_DATA_DIR`, for the CLI and `abos serve`, so a server without a disk can provide another |
+| `src/Records.ts` | (none) | what a report reads about an entity (its three stores, and whether its evidence holds) as a service; `files` reads them under `FT_DATA_DIR`, for the CLI and `abos serve`, and `sql` reads every entity's from one SQL database (`Records.SCHEMA`: the three stores' tables and an `evidence` table of hashes), for D1 on a Worker |
 | `src/Risks.ts` | `abos/risks.py` | plain functions over the loaded register, which now also decodes risks, risk assessments and scales; Python reads them from the parsed TOML |
 | `src/View.ts` | `abos/view.py` | the report as text, and as JSON data keeping Python's snake_case keys, with `Option` as `null` |
 | `src/StatusData.ts` | (none) | the snapshot's JSON and the risks' as `Schema`s: `View.asData` and `View.risksData` return them, the API sends them, the dashboard decodes them |

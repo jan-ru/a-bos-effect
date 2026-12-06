@@ -347,15 +347,23 @@ export const append = Effect.fn("Store.append")(function*(evaluation: Evaluation
 export const openReadOnly = (file: string): Layer.Layer<SqlClient.SqlClient, StorageError> =>
   sqlite({ filename: file, readonly: true, disableWAL: true, transformResultNames: Str.snakeToCamel })
 
-const allRows = SqlSchema.findAll({
-  Request: Schema.Void,
+/**
+ * The rows of `evaluation`, oldest first: every row, or only `entity`'s when a
+ * database holds several entities. Needs a client that returns camelCase names.
+ */
+export const evaluationRows = SqlSchema.findAll({
+  Request: Schema.UndefinedOr(Schema.String),
   Result: Row,
-  execute: () =>
+  execute: (entity) =>
     Effect.gen(function*() {
       const sql = yield* SqlClient.SqlClient
-      return yield* sql`
-        SELECT id, control, period, result, evidence_path, evidence_sha256, recorded_at, supersedes
-        FROM evaluation ORDER BY id`
+      return yield* entity === undefined
+        ? sql`
+          SELECT id, control, period, result, evidence_path, evidence_sha256, recorded_at, supersedes
+          FROM evaluation ORDER BY id`
+        : sql`
+          SELECT id, control, period, result, evidence_path, evidence_sha256, recorded_at, supersedes
+          FROM evaluation WHERE entity = ${entity} ORDER BY id`
     })
 })
 
@@ -370,7 +378,7 @@ export const readRows = Effect.fn("Store.readRows")(function*(controlsDir: strin
   const path = yield* Path.Path
   const file = path.join(controlsDir, STORE)
   if (!(yield* isFile(fs, file))) return Option.none<ReadonlyArray<Row>>()
-  const rows = yield* allRows().pipe(
+  const rows = yield* evaluationRows(undefined).pipe(
     Effect.catchTags({
       SqlError: (cause) => Effect.fail(new StorageError({ message: "the store cannot be read", path: file, cause })),
       SchemaError: (cause) =>

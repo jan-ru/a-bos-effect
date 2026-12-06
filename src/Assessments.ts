@@ -216,7 +216,7 @@ export const correct = Effect.fn("Assessments.correct")(function*(c: Correction)
 })
 
 /** A row of `due_date` as `current` reads it; the read-only client returns camelCase names. */
-const StoredDueDate = Schema.Struct({
+export const StoredDueDate = Schema.Struct({
   id: Schema.Int,
   control: Schema.String,
   assessment: Schema.String,
@@ -226,17 +226,36 @@ const StoredDueDate = Schema.Struct({
   recordedAt: Schema.DateTimeUtcFromString
 })
 
-const allDueDates = SqlSchema.findAll({
-  Request: Schema.Void,
+export type StoredDueDate = typeof StoredDueDate.Type
+
+/** The rows of `due_date`, oldest first: every row, or only `entity`'s (see `Store.evaluationRows`). */
+export const dueDateRows = SqlSchema.findAll({
+  Request: Schema.UndefinedOr(Schema.String),
   Result: StoredDueDate,
-  execute: () =>
+  execute: (entity) =>
     Effect.gen(function*() {
       const sql = yield* SqlClient.SqlClient
-      return yield* sql`
-        SELECT id, control, assessment, instalment, due_on, supersedes, recorded_at
-        FROM due_date ORDER BY id`
+      return yield* entity === undefined
+        ? sql`
+          SELECT id, control, assessment, instalment, due_on, supersedes, recorded_at
+          FROM due_date ORDER BY id`
+        : sql`
+          SELECT id, control, assessment, instalment, due_on, supersedes, recorded_at
+          FROM due_date WHERE entity = ${entity} ORDER BY id`
     })
 })
+
+/**
+ * Of `all`, every instalment's current due date (the end of its correction
+ * chain), oldest first. With `asOf`, only the rows recorded by then count.
+ */
+export const standing = (all: ReadonlyArray<StoredDueDate>, asOf?: IsoDate): ReadonlyArray<DueDate> => {
+  const rows = asOf === undefined ? all : all.filter((r) => Store.recordedBy(r.recordedAt, asOf))
+  const replaced = new Set(rows.flatMap((r) => (r.supersedes === null ? [] : [r.supersedes])))
+  return rows
+    .filter((r) => !replaced.has(r.id))
+    .map((r): DueDate => dueDate(r.control, r.assessment, r.instalment, r.dueOn))
+}
 
 /**
  * Every instalment's current due date (the end of its correction chain), oldest
@@ -251,7 +270,7 @@ export const current = Effect.fn("Assessments.current")(function*(controlsDir: s
   const file = path.join(controlsDir, FILE)
   if (!(yield* Store.isFile(fs, file))) return [] as ReadonlyArray<DueDate>
 
-  const all = yield* allDueDates().pipe(
+  const all = yield* dueDateRows(undefined).pipe(
     Effect.catchTags({
       SqlError: (cause) => Effect.fail(new StorageError({ message: "the assessment file cannot be read", path: file, cause })),
       SchemaError: (cause) =>
@@ -259,9 +278,5 @@ export const current = Effect.fn("Assessments.current")(function*(controlsDir: s
     }),
     Effect.provide(Store.openReadOnly(file))
   )
-  const rows = asOf === undefined ? all : all.filter((r) => Store.recordedBy(r.recordedAt, asOf))
-  const replaced = new Set(rows.flatMap((r) => (r.supersedes === null ? [] : [r.supersedes])))
-  return rows
-    .filter((r) => !replaced.has(r.id))
-    .map((r): DueDate => dueDate(r.control, r.assessment, r.instalment, r.dueOn))
+  return standing(all, asOf)
 })
