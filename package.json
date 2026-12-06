@@ -12,9 +12,10 @@
     "abos": "dist/bin.js"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && vite build --config web/vite.config.ts",
     "abos": "node dist/bin.js",
-    "typecheck": "tsc --noEmit",
+    "dev:web": "vite --config web/vite.config.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "lint": "oxlint --type-aware --deny-warnings",
     "test": "vitest run",
     "check": "pnpm typecheck && pnpm lint && pnpm test"
@@ -32,6 +33,7 @@
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "^7.0.2",
+    "vite": "8.4.1",
     "vitest": "^5.1.2"
   }
 }

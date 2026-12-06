@@ -22,3 +22,4 @@ jobs:
         run: pnpm audit --audit-level moderate
       # Typecheck, lint (oxlint, type-aware), tests.
       - run: pnpm check
+      - run: pnpm build

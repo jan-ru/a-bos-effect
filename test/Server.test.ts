@@ -197,6 +197,37 @@ describe("the Host check (DNS rebinding)", () => {
   })
 })
 
+describe("the dashboard's files", () => {
+  /** The API with `web` holding an `index.html`, as `dist/web` does after `pnpm build`. */
+  const withPage = Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const web = yield* fs.makeTempDirectoryScoped()
+    yield* fs.writeFileString(path.join(web, "index.html"), "<!doctype html><title>dashboard</title>")
+    return Server.app("127.0.0.1", { web, disableLogger: true, disableListenLog: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ FT_DATA_DIR: web })))
+    )
+  })
+
+  it.effect("serves the page at / beside the API", () =>
+    node(Effect.gen(function*() {
+      const app = yield* withPage
+      const [page, api] = yield* Effect.all([raw("/"), raw("/api/status?as_of=2026-11-26")]).pipe(Effect.provide(app))
+      expect(page.status).toBe(200)
+      expect(page.body).toContain("<title>dashboard</title>")
+      expect(api.status).toBe(200)
+    })))
+
+  it.effect("refuses the page to another Host too", () =>
+    node(Effect.gen(function*() {
+      const app = yield* withPage
+      const response = yield* withHost("/", "rebound.example").pipe(Effect.provide(app))
+      expect(response.status).toBe(403)
+      expect(response.body).not.toContain("dashboard")
+    })))
+})
+
 it("listens on this machine only by default", () => {
   expect(Server.DEFAULT_HOST).toBe("127.0.0.1")
 })
