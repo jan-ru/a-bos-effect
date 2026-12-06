@@ -7,7 +7,8 @@
  * reads them where the CLI writes them, under the client-data root; a server
  * without a disk (phase 3: a Cloudflare Worker on D1) provides another.
  */
-import { Context, Effect, FileSystem, Layer, Option, Path } from "effect"
+import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from "effect"
+import { SqlClient, type SqlError, SqlSchema } from "effect/sql"
 import * as Assessments from "./Assessments.js"
 import { type ConfigError, StorageError } from "./Errors.js"
 import * as Register from "./Register.js"
@@ -88,3 +89,90 @@ export const files = (dataRoot: Effect.Effect<string, ConfigError>): Layer.Layer
 
 /** The records under one data root, for tests and tools that already know it. */
 export const at = (dataRoot: string) => files(Effect.succeed(dataRoot))
+
+/**
+ * The evidence a database holds for: the hash of each file as it is kept,
+ * which `sql` compares with the hash an evaluation recorded. Where the bytes
+ * themselves are kept is not the database's concern.
+ */
+export const EVIDENCE_TABLE = `CREATE TABLE IF NOT EXISTS evidence (
+  entity  TEXT NOT NULL,
+  path    TEXT NOT NULL,                     -- as evaluation.evidence_path
+  sha256  TEXT NOT NULL,                     -- of the file as kept
+  PRIMARY KEY (entity, path)
+) STRICT`
+
+/**
+ * The schema of one database holding every entity's records: the three
+ * stores' tables, as the files have them, and `evidence`. Their rows already
+ * name their entity. Each store calls its triggers `no_update` and `no_delete`,
+ * which one database cannot hold three times over, so here each is named after
+ * its table: `evaluation_no_update`, and so on.
+ */
+export const SCHEMA: ReadonlyArray<string> = [
+  ...withTableTriggers("evaluation", Store.SCHEMA),
+  ...withTableTriggers("due_date", Assessments.SCHEMA),
+  ...withTableTriggers("resolution", Resolutions.SCHEMA),
+  EVIDENCE_TABLE
+]
+
+function withTableTriggers(table: string, statements: ReadonlyArray<string>): ReadonlyArray<string> {
+  return statements.map((s) => s.replace(/TRIGGER IF NOT EXISTS (no_\w+)/, `TRIGGER IF NOT EXISTS ${table}_$1`))
+}
+
+/** The current hash of each evidence file of `entity` the database holds, by path. */
+const evidenceHashes = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ path: Schema.String, sha256: Schema.String }),
+  execute: (entity) =>
+    Effect.gen(function*() {
+      const sql = yield* SqlClient.SqlClient
+      return yield* sql`SELECT path, sha256 FROM evidence WHERE entity = ${entity}`
+    })
+})
+
+/**
+ * Every entity's records in one SQL database with `SCHEMA` (D1, on a Worker):
+ * the same rows the files hold, chosen by their `entity` column. `name` is
+ * what a report gives as the records' location.
+ *
+ * The client must return camelCase column names, as the files' read-only
+ * client does (`transformResultNames`). It only reads: the CLI's commands
+ * write the files, never this database.
+ */
+export const sql = (name: string): Layer.Layer<Records, never, SqlClient.SqlClient> =>
+  Layer.effect(
+    Records,
+    Effect.gen(function*() {
+      const client = yield* SqlClient.SqlClient
+      const read = <A>(what: string, effect: Effect.Effect<A, SqlError.SqlError | Schema.SchemaError, SqlClient.SqlClient>) =>
+        effect.pipe(
+          Effect.provideService(SqlClient.SqlClient, client),
+          Effect.catchTags({
+            SqlError: (cause) => Effect.fail(new StorageError({ message: `the ${what} cannot be read`, path: name, cause })),
+            SchemaError: (cause) =>
+              Effect.fail(new StorageError({ message: `the ${what} have a row of the wrong shape`, path: name, cause }))
+          })
+        )
+
+      return Records.of({
+        evaluations: (entity) =>
+          read("evaluations", Store.evaluationRows(entity)).pipe(
+            Effect.map((rows) => (rows.length === 0 ? Option.none() : Option.some({ location: name, rows })))
+          ),
+        dueDates: (entity, asOf) =>
+          Effect.map(read("assessment due dates", Assessments.dueDateRows(entity)), (rows) => Assessments.standing(rows, asOf)),
+        resolutions: (entity, asOf) =>
+          Effect.map(read("resolutions", Resolutions.resolutionRows(entity)), (rows) => Resolutions.standing(rows, asOf)),
+        evidenceProblems: (entity, rows) =>
+          Effect.map(read("evidence hashes", evidenceHashes(entity)), (held) => {
+            const hashOf = new Map(held.map((e) => [e.path, e.sha256]))
+            return rows.flatMap((row) => {
+              const hash = hashOf.get(row.evidencePath)
+              if (hash === undefined) return [`row ${row.id}: evidence ${row.evidencePath} is missing`]
+              return hash === row.evidenceSha256 ? [] : [`row ${row.id}: evidence ${row.evidencePath} has changed`]
+            })
+          })
+      })
+    })
+  )
