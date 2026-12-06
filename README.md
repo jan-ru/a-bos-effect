@@ -14,7 +14,7 @@ the same answers.
 |---|---|---|
 | 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI ✅ | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
 | 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), status dashboard ✅, risks (`GET /api/risks` and the risk table) ✅, routing (`/`, `/risks`, the date in the URL) ✅ | `HttpApi`, Model/update/Commands, queries, `Route` and `Router`, Schemas shared by client and server |
-| 3. Alchemy | the records behind a service ✅, the records in one SQL database ✅, the Worker and its D1 database, run locally ✅, then deploy to Cloudflare | infrastructure as Effects; one domain on two platforms |
+| 3. Alchemy | the records behind a service ✅, the records in one SQL database ✅, the Worker and its D1 database, run locally ✅, deploy by hand behind Cloudflare Access ✅ | infrastructure as Effects; one domain on two platforms |
 
 Phase 3 uses **made-up data only**: client data never leaves `FT_DATA_DIR` (finance-tools ADR-088).
 The PDF report (reportlab) is out of scope.
@@ -105,7 +105,30 @@ says yes today; from late January 2027 December's returns are missing and it say
 `/?as_of=2027-01-29`). Alchemy keeps its state and the local database in `.alchemy/`.
 
 The database only ever holds made-up data: no command writes client records to it
-(finance-tools ADR-088). Deploying needs a Cloudflare account and is the owner's call.
+(finance-tools ADR-088).
+
+### Deploying
+
+Only by hand, from GitHub: **Actions → Deploy → Run workflow**, choosing `deploy` or `destroy`
+(`.github/workflows/deploy.yml`). It never runs on a push. A deploy runs `pnpm check` and
+`pnpm build`, then `alchemy deploy --stage prod`.
+
+**The Worker is not public.** Cloudflare Access stands in front of it, its `workers.dev` URL and
+preview URLs included, and lets in only `ABOS_ALLOWED_EMAIL`, after mailing that address a
+one-time code. Without the secret, Access would let no one in; the workflow stops first.
+
+The workflow needs three repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | What |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | an account API token: Workers Scripts, D1, Access: Apps and Policies, and Secrets Store, each Edit; Account Settings, Read |
+| `CLOUDFLARE_ACCOUNT_ID` | the account to deploy to |
+| `ABOS_ALLOWED_EMAIL` | the one address Access lets in |
+
+Once per account: set up Zero Trust (Cloudflare dashboard → Zero Trust, Free plan), which Access
+needs. CI keeps nothing between runs, so the stack's state lives in Alchemy's state store in the
+account (`ALCHEMY_STATE=cloudflare`); the first deploy creates it, as a Worker named
+`alchemy-state-store` with its token in the account's Secrets Store.
 
 The migration is applied once and never edited: when `Records.SCHEMA` changes, add a migration,
 and `test/Worker.test.ts` says so. After editing `fixtures/register.toml`, run
