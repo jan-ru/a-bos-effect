@@ -33,6 +33,7 @@ import { Cause, Console, Data, DateTime, Effect, Layer, Logger, Option, Path } f
 import { Argument, Command, Flag } from "effect/cli"
 import * as Assessments from "./Assessments.js"
 import { ConfigError, RecordRefused, StorageError } from "./Errors.js"
+import * as Records from "./Records.js"
 import * as Register from "./Register.js"
 import * as Resolutions from "./Resolutions.js"
 import * as Server from "./Server.js"
@@ -253,7 +254,7 @@ const status = Command.make("status", {
       asJson,
       Effect.gen(function*() {
         const day = Option.isSome(args.asOf) ? args.asOf.value : yield* today
-        const reports = yield* Status.report(yield* loadRegister, yield* dataRoot, day)
+        const reports = yield* Status.report(yield* loadRegister, day).pipe(Effect.provide(Records.files(dataRoot)))
         return yield* answer(reports, day, asJson)
       })
     )
@@ -331,7 +332,9 @@ const breachToResolve = (register: Register.Register, indicator: Register.Indica
     if (!indicator.controls.includes(control)) {
       return yield* new RecordRefused({ message: "the indicator does not watch that control", indicator: indicator.id, control })
     }
-    const report = yield* Status.entityReport(indicator.entity, register, yield* dataRoot, yield* today)
+    const report = yield* Status.entityReport(indicator.entity, register, yield* today).pipe(
+      Effect.provide(Records.files(dataRoot))
+    )
     const verdict = report.indicators.find((i) => i.id === indicator.id)
     const found = verdict?.breaches.find((b) => b.control === control && b.period === period)
     if (found === undefined) {

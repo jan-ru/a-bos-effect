@@ -1,9 +1,10 @@
 /** Runs due, on time or not, and the KCI's verdict (port of test_status.py). */
 import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, FileSystem, Option, Path, type Scope } from "effect"
+import { DateTime, Effect, FileSystem, Layer, Option, Path, type Scope } from "effect"
 import { fileURLToPath } from "node:url"
 import * as Assessments from "../src/Assessments.js"
+import * as Records from "../src/Records.js"
 import * as Register from "../src/Register.js"
 import * as Status from "../src/Status.js"
 import * as Store from "../src/Store.js"
@@ -216,18 +217,51 @@ describe("evidenceProblems", () => {
         { ...row(1, "2026-10-26T00:00:00Z"), evidencePath: "evidence/good.png", evidenceSha256: yield* Store.sha256File(good) },
         { ...row(2, "2026-07-24T00:00:00Z"), period: "2026-Q2", evidencePath: "evidence/gone.png" }
       ]
-      expect(yield* Status.evidenceProblems(tmp, rows)).toEqual(["row 2: evidence evidence/gone.png is missing"])
+      expect(yield* Records.evidenceProblems(tmp, rows)).toEqual(["row 2: evidence evidence/gone.png is missing"])
       yield* fs.writeFileString(good, "abd")
-      expect((yield* Status.evidenceProblems(tmp, rows))[0]).toBe("row 1: evidence evidence/good.png has changed")
+      expect((yield* Records.evidenceProblems(tmp, rows))[0]).toBe("row 1: evidence evidence/good.png has changed")
     })))
 })
 
 /** The report of every entity in the real register, with `dataRoot` as the data root. */
 const reportOn = (dataRoot: string, asOf: string) =>
-  Effect.flatMap(Register.load(REGISTER), (register) => Status.report(register, dataRoot, asOf))
+  Effect.flatMap(Register.load(REGISTER), (register) => Status.report(register, asOf)).pipe(Effect.provide(Records.at(dataRoot)))
 
-describe("the real register", () => {
-  it.effect("has no TELCO run due on 2026-11-26, and the KCI met", () =>
+describe("a report from records held elsewhere", () => {
+  // No disk: the records come from the `Records` service, as on a server without files.
+  it.effect("reads the evaluations, due dates, resolutions and evidence through Records", () =>
+    Effect.gen(function*() {
+      const asked: Array<string> = []
+      const records = Layer.succeed(
+        Records.Records,
+        Records.Records.of({
+          evaluations: (entity) => {
+            asked.push(`evaluations ${entity}`)
+            return Effect.succeed(Option.some({
+              location: "memory:X",
+              // The second is recorded after the day asked, so the report leaves it out.
+              rows: [row(1, "2026-10-26T00:00:00Z"), row(2, "2026-11-30T00:00:00Z", { supersedes: 1, result: "fail" })]
+            }))
+          },
+          dueDates: (entity, asOf) => Effect.sync(() => (asked.push(`due dates ${entity} ${asOf}`), [])),
+          resolutions: (entity, asOf) => Effect.sync(() => (asked.push(`resolutions ${entity} ${asOf}`), [])),
+          evidenceProblems: (entity, rows) =>
+            Effect.succeed([`${entity}: ${rows.map((r) => r.id).join(",")} checked elsewhere`])
+        })
+      )
+      const register = yield* Register.load(REGISTER).pipe(Effect.provide(NodeServices.layer))
+      const report = yield* Status.entityReport("X", { ...register, controls: new Map([["vat", VAT]]), indicators: [] }, "2026-11-26")
+        .pipe(Effect.provide(records))
+
+      expect(asked).toEqual(["evaluations X", "due dates X 2026-11-26", "resolutions X 2026-11-26"])
+      expect(report.store).toEqual(Option.some("memory:X"))
+      expect(report.evidence).toEqual(["X: 1 checked elsewhere"])
+      const q3 = report.runs.find((s) => s.run.period === "2026-Q3")
+      expect([q3?.state, q3?.result]).toEqual(["on time", Option.some("pass")])
+    }))
+})
+
+describe("the real register", () => {  it.effect("has no TELCO run due on 2026-11-26, and the KCI met", () =>
     node(Effect.gen(function*() {
       // LB 2026-10's run date (23 Nov) is before the controls were linked (24 Nov).
       const fs = yield* FileSystem.FileSystem

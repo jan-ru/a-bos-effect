@@ -23,6 +23,7 @@ import { createServer } from "node:http"
 import { fileURLToPath } from "node:url"
 import { AbosApi, type StatusAnswer, Unavailable } from "./Api.js"
 import type { ConfigError, StorageError } from "./Errors.js"
+import * as Records from "./Records.js"
 import * as Settings from "./Settings.js"
 import * as Status from "./Status.js"
 import * as View from "./View.js"
@@ -61,7 +62,7 @@ export const risks = Effect.fn("Server.risks")(
 const reportAsOf = Effect.fnUntraced(function*(asOf: IsoDate | undefined) {
   const day = asOf ?? (yield* Settings.today)
   const register = yield* Settings.loadRegister
-  const reports = yield* Status.report(register, yield* Settings.dataRoot, day)
+  const reports = yield* Status.report(register, day)
   return { day, register, reports }
 })
 
@@ -77,7 +78,7 @@ const RisksHandlers = HttpApiBuilder.group(
   (handlers) => handlers.handle("ratings", ({ query }) => risks(query.as_of))
 )
 
-/** The API's routes and handlers, for any `HttpRouter`. */
+/** The API's routes and handlers, for any `HttpRouter`, reading whichever `Records` is provided. */
 export const ApiLive = HttpApiBuilder.layer(AbosApi).pipe(Layer.provide([StatusHandlers, RisksHandlers]))
 
 /** The names this machine answers to on the loopback interface. */
@@ -123,10 +124,11 @@ const ownHostOnly = (host: string) =>
 export const WEB_ROOT = fileURLToPath(new URL("./web/", import.meta.url))
 
 /**
- * The API on whichever `HttpServer` is provided, refusing any `Host` but
- * `host`'s and the loopback names. With `web`, the files under it are served
- * too, `/` being its `index.html`: the dashboard, on the API's own origin.
- * The other options as `HttpRouter.serve` takes them.
+ * The API on whichever `HttpServer` is provided, reading the records under
+ * `FT_DATA_DIR` and refusing any `Host` but `host`'s and the loopback names.
+ * With `web`, the files under it are served too, `/` being its `index.html`:
+ * the dashboard, on the API's own origin. The other options as
+ * `HttpRouter.serve` takes them.
  */
 export const app = (host: string, options: {
   readonly web?: string
@@ -137,7 +139,10 @@ export const app = (host: string, options: {
   // `spa`: a path that is not a file, such as `/risks`, gets `index.html`, and
   // the page routes it, so a link or a reload opens the right page.
   const routes = web === undefined ? ApiLive : Layer.merge(ApiLive, HttpStaticServer.layer({ root: web, spa: true }))
-  return HttpRouter.serve(routes, { ...serveOptions, middleware: ownHostOnly(host) })
+  // The handlers ask for `Records` per request, so it is provided to the router.
+  return HttpRouter.serve(routes, { ...serveOptions, middleware: ownHostOnly(host) }).pipe(
+    Layer.provide(Records.files(Settings.dataRoot))
+  )
 }
 
 /** Serve the API and the dashboard with Node's HTTP server on `host:port`. */
