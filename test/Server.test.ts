@@ -7,9 +7,11 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { ConfigProvider, DateTime, Effect, FileSystem, Layer, Path, type Scope } from "effect"
-import { HttpClient, HttpRouter } from "effect/http"
+import { HttpClient, HttpServer } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
+import { NetAddress } from "effect/net"
 import { TestClock } from "effect/testing"
+import { request } from "node:http"
 import { AbosApi } from "../src/Api.js"
 import * as Resolutions from "../src/Resolutions.js"
 import * as Server from "../src/Server.js"
@@ -27,14 +29,31 @@ const node = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Pat
  * `HttpClient` pointed at it. `fileSystem` replaces Node's for the handlers.
  */
 const served = (env: Record<string, string>, fileSystem?: Layer.Layer<FileSystem.FileSystem>) =>
-  HttpRouter.serve(Server.ApiLive.pipe(Layer.provide(fileSystem ?? Layer.empty)), {
-    disableLogger: true,
-    disableListenLog: true
+  Server.app("127.0.0.1", { disableLogger: true, disableListenLog: true }).pipe(
+    Layer.provide(fileSystem ?? Layer.empty),
+    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
+  )
+
+/**
+ * `GET path` with `host` as the `Host` header, over `node:http`: `fetch`
+ * will not send a `Host` it did not derive from the URL.
+ */
+const withHost = (path: string, host: string) =>
+  Effect.gen(function*() {
+    const server = yield* HttpServer.HttpServer
+    const port = NetAddress.isUnixPathAddress(server.address) ? 0 : server.address.port
+    return yield* Effect.callback<{ status: number; body: string }>((resume) => {
+      const req = request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+        let body = ""
+        res.setEncoding("utf8")
+        res.on("data", (chunk: string) => (body += chunk))
+        res.on("end", () => resume(Effect.succeed({ status: res.statusCode ?? 0, body })))
+      })
+      req.on("error", (error) => resume(Effect.die(error)))
+      req.end()
+    })
   })
-    .pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)))
-    )
 
 /** `GET /api/status`, through the typed client. */
 const snapshot = (asOf?: string) =>
@@ -134,6 +153,48 @@ describe("GET /api/status", () => {
       expect(answer.ok).toBe(cli.code === 0)
       expect(answer.data.entities[0]?.indicators[0]?.breaches[0]?.resolution?.resolved_by).toBe("managing-director")
     })))
+})
+
+describe("the Host check (DNS rebinding)", () => {
+  it.effect("refuses a request naming another host with 403, and sends no data", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const response = yield* withHost("/api/status?as_of=2026-11-26", "rebound.example").pipe(
+        Effect.provide(served({ FT_DATA_DIR: root }))
+      )
+      expect(response.status).toBe(403)
+      expect(response.body).not.toContain("entities")
+    })))
+
+  it.effect("refuses another host even on the right port", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const response = yield* Effect.gen(function*() {
+        const server = yield* HttpServer.HttpServer
+        const port = NetAddress.isUnixPathAddress(server.address) ? 0 : server.address.port
+        return yield* withHost("/api/status?as_of=2026-11-26", `rebound.example:${port}`)
+      }).pipe(Effect.provide(served({ FT_DATA_DIR: root })))
+      expect(response.status).toBe(403)
+    })))
+
+  it.effect("answers localhost on its own port", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const response = yield* Effect.gen(function*() {
+        const server = yield* HttpServer.HttpServer
+        const port = NetAddress.isUnixPathAddress(server.address) ? 0 : server.address.port
+        return yield* withHost("/api/status?as_of=2026-11-26", `localhost:${port}`)
+      }).pipe(Effect.provide(served({ FT_DATA_DIR: root })))
+      expect(response.status).toBe(200)
+    })))
+
+  it("allows the loopback names and the configured host, with the port", () => {
+    expect([...Server.allowedHosts("127.0.0.1", 8787)]).toEqual(
+      ["127.0.0.1:8787", "localhost:8787", "[::1]:8787"]
+    )
+    expect(Server.allowedHosts("::1", 1).has("[::1]:1")).toBe(true)
+    expect(Server.allowedHosts("192.0.2.1", 80).has("192.0.2.1:80")).toBe(true)
+  })
 })
 
 it("listens on this machine only by default", () => {

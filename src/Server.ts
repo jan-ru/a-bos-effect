@@ -9,8 +9,9 @@
  */
 import { NodeHttpServer } from "@effect/platform-node"
 import { Effect, Layer } from "effect"
-import { HttpRouter } from "effect/http"
+import { HttpMiddleware, HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
+import { NetAddress } from "effect/net"
 import { createServer } from "node:http"
 import { AbosApi, type StatusAnswer, Unavailable } from "./Api.js"
 import type { ConfigError, StorageError } from "./Errors.js"
@@ -49,6 +50,52 @@ const StatusHandlers = HttpApiBuilder.group(
 /** The API's routes and handlers, for any `HttpRouter`. */
 export const ApiLive = HttpApiBuilder.layer(AbosApi).pipe(Layer.provide(StatusHandlers))
 
+/** The names this machine answers to on the loopback interface. */
+const LOOPBACK_NAMES = ["127.0.0.1", "localhost", "[::1]"]
+
+/** A host as a `Host` header writes it: an IPv6 address in brackets. */
+const headerName = (host: string): string => (host.includes(":") && !host.startsWith("[") ? `[${host}]` : host)
+
+/**
+ * The `Host` values a request may carry: the loopback names and `host`, each
+ * with the port the server actually listens on.
+ */
+export const allowedHosts = (host: string, port: number): ReadonlySet<string> =>
+  new Set([...LOOPBACK_NAMES, headerName(host).toLowerCase()].map((name) => `${name}:${port}`))
+
+/**
+ * Refuse, with `403`, a request whose `Host` is not this server's own address.
+ *
+ * Against DNS rebinding: a web page can point its own domain at `127.0.0.1`,
+ * and the browser then lets it read this server's answers as its own. Its
+ * requests still carry that domain in `Host`, so they are refused here. No
+ * CORS headers are sent, so a page on another origin cannot read an answer
+ * either; and the API only reads, so there is nothing for it to forge.
+ */
+const ownHostOnly = (host: string) =>
+  HttpMiddleware.make((app) =>
+    Effect.gen(function*() {
+      const server = yield* HttpServer.HttpServer
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const given = request.headers["host"]?.toLowerCase()
+      const allowed = NetAddress.isUnixPathAddress(server.address)
+        ? new Set<string>()
+        : allowedHosts(host, server.address.port)
+      if (given === undefined || !allowed.has(given)) {
+        yield* Effect.logWarning("request_refused_host").pipe(Effect.annotateLogs({ host: given ?? "" }))
+        return HttpServerResponse.text("refused: unknown Host", { status: 403 })
+      }
+      return yield* app
+    })
+  )
+
+/**
+ * The API on whichever `HttpServer` is provided, refusing any `Host` but
+ * `host`'s and the loopback names. `options` as `HttpRouter.serve` takes them.
+ */
+export const app = (host: string, options: { readonly disableLogger?: boolean; readonly disableListenLog?: boolean } = {}) =>
+  HttpRouter.serve(ApiLive, { ...options, middleware: ownHostOnly(host) })
+
 /** Serve the API with Node's HTTP server on `host:port`. */
 export const layer = (options: { readonly host: string; readonly port: number }) =>
-  HttpRouter.serve(ApiLive).pipe(Layer.provide(NodeHttpServer.layer(createServer, options)))
+  app(options.host).pipe(Layer.provide(NodeHttpServer.layer(createServer, options)))

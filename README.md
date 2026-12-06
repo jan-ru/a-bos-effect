@@ -54,8 +54,10 @@ FT_DATA_DIR=/path/to/data pnpm abos serve      # http://127.0.0.1:8787/api/statu
 ```
 
 `abos serve` listens on `127.0.0.1` unless `--host` says otherwise, and warns when it does: the
-snapshot is built from client data, which stays on this machine (finance-tools ADR-088). The API
-is read-only; recording stays with the CLI.
+snapshot is built from client data, which stays on this machine (finance-tools ADR-088). It
+answers only requests whose `Host` is its own address (`127.0.0.1`, `localhost` or `[::1]`, or the
+`--host` given, with its port), so a web page that points its own domain at `127.0.0.1` (DNS
+rebinding) gets `403`. The API is read-only; recording stays with the CLI.
 
 The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
 
