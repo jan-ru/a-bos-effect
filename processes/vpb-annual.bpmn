@@ -1,0 +1,523 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:abos="https://github.com/jan-ru/a-bos-effect/bpmn"
+                  id="definitions.telco.vpb-annual"
+                  targetNamespace="https://github.com/jan-ru/a-bos-effect/processes/telco.vpb-annual"
+                  exporter="a-bos-effect (derived from register.toml and the procedures)"
+                  exporterVersion="1">
+  <bpmn:collaboration id="collaboration.telco.vpb-annual">
+    <bpmn:participant id="participant.telco.vpb-annual" name="VPB return, annual (Telco B.V.)" processRef="telco.vpb-annual" />
+    <bpmn:participant id="participant.telco.vpb-assessment" name="VPB assessment payment, per instalment (Telco B.V.)" processRef="telco.vpb-assessment" />
+  </bpmn:collaboration>
+  <bpmn:process id="telco.vpb-annual" name="VPB return, annual (Telco B.V.)" isExecutable="false">
+    <bpmn:documentation>One run per financial year. Deadline: five months after the year (before 1 June); the check runs 5 working days before it. Derived from register.toml control telco.tax-filing-check.vpb, indicator telco.tax-checks-on-time, and Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md).</bpmn:documentation>
+    <bpmn:laneSet id="telco.vpb-annual.lanes">
+      <bpmn:lane id="telco.vpb-annual.lane.md" name="Managing director">
+        <bpmn:flowNodeRef>telco.vpb-annual.year-ended</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.prepare-and-file-return</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.log-in-to-portal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.file-or-pay</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.run-missed</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.resolve-breach</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.breach-resolved</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vpb-annual.lane.controller" name="Controller">
+        <bpmn:flowNodeRef>telco.vpb-annual.run-date-reached</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.see-what-is-due</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.escalate-fail</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.escalate-missed-run</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vpb-annual.lane.agent" name="Software agent">
+        <bpmn:flowNodeRef>telco.tax-filing-check.vpb</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.checks-pass</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-annual.done</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="telco.vpb-annual.year-ended" name="Financial year ended" abos:kind="activity" abos:source="register.toml schedule period = year">
+      <bpmn:outgoing>telco.vpb-annual.flow-1</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vpb-annual.year-ended.definition" />
+    </bpmn:startEvent>
+    <bpmn:userTask id="telco.vpb-annual.prepare-and-file-return" name="Prepare and file the VPB return (from the annual figures)" abos:kind="activity" abos:source="register.toml control telco.tax-filing-check.vpb, preparer = managing-director; risk telco.tax-filing-late.vpb (depends on the closed year)" abos:inferred="true">
+      <bpmn:documentation>Inferred: the register names the managing director as preparer and says the return depends on the closed financial year.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-annual.flow-1</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateCatchEvent id="telco.vpb-annual.run-date-reached" name="Run date: 1 June minus 5 working days" abos:kind="activity" abos:source="register.toml control schedule (ADR-117)">
+      <bpmn:documentation>deadline_months_after = 5, run_working_days_before = 5 (NL working days, src/Workdays.ts)</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-annual.flow-2</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-3</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vpb-annual.run-date-reached.definition" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="telco.vpb-annual.see-what-is-due" name="See what is due (abos controls status)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 1">
+      <bpmn:incoming>telco.vpb-annual.flow-3</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-4</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-annual.log-in-to-portal" name="Log in to the tax portal (eHerkenning)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 2">
+      <bpmn:documentation>The login gives the software agent access only; the agent reads the status and takes the screenprint.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-annual.flow-4</bpmn:incoming>
+      <bpmn:incoming>telco.vpb-annual.flow-11</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="telco.tax-filing-check.vpb" name="Filing check: VPB return filed by the deadline?" abos:kind="control" abos:control="telco.tax-filing-check.vpb" abos:period="year">
+      <bpmn:documentation>register.toml control telco.tax-filing-check.vpb; Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), steps 3-6. Evidence shows the financial year.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-annual.flow-5</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-7</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="telco.vpb-annual.data-6"><bpmn:targetRef>telco.vpb-annual.evidence-store</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="telco.vpb-annual.checks-pass" name="Check passes?" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 5">
+      <bpmn:incoming>telco.vpb-annual.flow-7</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-8</bpmn:outgoing>
+      <bpmn:outgoing>telco.vpb-annual.flow-9</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="telco.vpb-annual.done" name="Evaluations recorded (ControlEvaluated)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 6">
+      <bpmn:incoming>telco.vpb-annual.flow-8</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="telco.vpb-annual.escalate-fail" name="Escalate the fail (same day)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7" abos:inferred="true">
+      <bpmn:documentation>Inferred: the procedure says 'escalate the same day' without naming who escalates; the controller owns the checks and judges an exception.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-annual.flow-9</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-10</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-annual.file-or-pay" name="File the return" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7">
+      <bpmn:incoming>telco.vpb-annual.flow-10</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-11</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="telco.vpb-annual.run-missed" name="Run date + 2 working days, nothing recorded" attachedToRef="telco.vpb-annual.log-in-to-portal" cancelActivity="false" abos:kind="activity" abos:source="register.toml indicator telco.tax-checks-on-time" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>KCI telco.tax-checks-on-time: grace_working_days = 2. Breach is computed (KCIBreached), never recorded.</bpmn:documentation>
+      <bpmn:outgoing>telco.vpb-annual.flow-12</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vpb-annual.run-missed.definition" />
+    </bpmn:boundaryEvent>
+    <bpmn:userTask id="telco.vpb-annual.escalate-missed-run" name="Escalate the missed run (KCI breached)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 1" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:incoming>telco.vpb-annual.flow-12</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-13</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-annual.resolve-breach" name="Resolve the breach (abos indicators resolve)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 3" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>Only after the late evaluation is recorded (ADR-119 §4). Recording it late does not end the breach.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-annual.flow-13</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-annual.flow-14</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="telco.vpb-annual.breach-resolved" name="Breach resolved (BreachResolved)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run'">
+      <bpmn:incoming>telco.vpb-annual.flow-14</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-1" sourceRef="telco.vpb-annual.year-ended" targetRef="telco.vpb-annual.prepare-and-file-return" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-2" sourceRef="telco.vpb-annual.prepare-and-file-return" targetRef="telco.vpb-annual.run-date-reached" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-3" sourceRef="telco.vpb-annual.run-date-reached" targetRef="telco.vpb-annual.see-what-is-due" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-4" sourceRef="telco.vpb-annual.see-what-is-due" targetRef="telco.vpb-annual.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-5" sourceRef="telco.vpb-annual.log-in-to-portal" targetRef="telco.tax-filing-check.vpb" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-7" sourceRef="telco.tax-filing-check.vpb" targetRef="telco.vpb-annual.checks-pass" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-8" name="Yes" sourceRef="telco.vpb-annual.checks-pass" targetRef="telco.vpb-annual.done" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-9" name="No" sourceRef="telco.vpb-annual.checks-pass" targetRef="telco.vpb-annual.escalate-fail" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-10" sourceRef="telco.vpb-annual.escalate-fail" targetRef="telco.vpb-annual.file-or-pay" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-11" name="Re-check (--supersedes)" sourceRef="telco.vpb-annual.file-or-pay" targetRef="telco.vpb-annual.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-12" sourceRef="telco.vpb-annual.run-missed" targetRef="telco.vpb-annual.escalate-missed-run" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-13" sourceRef="telco.vpb-annual.escalate-missed-run" targetRef="telco.vpb-annual.resolve-breach" />
+    <bpmn:sequenceFlow id="telco.vpb-annual.flow-14" sourceRef="telco.vpb-annual.resolve-breach" targetRef="telco.vpb-annual.breach-resolved" />
+    <bpmn:dataStoreReference id="telco.vpb-annual.evidence-store" name="Evidence store: screenprint + SHA-256 (local, FT_DATA_DIR)" />
+    <bpmn:textAnnotation id="telco.vpb-annual.note-no-yearend"><bpmn:text>No year-end correctness check for VPB yet: risk telco.tax-return-wrong.vpb has no control (register gap).</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="telco.vpb-annual.note-no-yearend.link" sourceRef="telco.vpb-annual.note-no-yearend" targetRef="telco.vpb-annual.prepare-and-file-return" />
+  </bpmn:process>
+  <bpmn:process id="telco.vpb-assessment" name="VPB assessment payment, per instalment (Telco B.V.)" isExecutable="false">
+    <bpmn:documentation>One run per instalment of each provisional or final assessment; the due date is the payment term on the assessment (ADR-117 §4). Derived from register.toml control telco.tax-payment-check.vpb, indicator telco.tax-checks-on-time, and Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'When an assessment arrives'.</bpmn:documentation>
+    <bpmn:laneSet id="telco.vpb-assessment.lanes">
+      <bpmn:lane id="telco.vpb-assessment.lane.md" name="Managing director">
+        <bpmn:flowNodeRef>telco.vpb-assessment.pay-instalment</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.log-in-to-portal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.file-or-pay</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.run-missed</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.resolve-breach</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.breach-resolved</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vpb-assessment.lane.controller" name="Controller">
+        <bpmn:flowNodeRef>telco.vpb-assessment.assessment-received</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.record-due-dates</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.run-date-reached</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.see-what-is-due</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.escalate-fail</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.escalate-missed-run</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vpb-assessment.lane.agent" name="Software agent">
+        <bpmn:flowNodeRef>telco.tax-payment-check.vpb</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.checks-pass</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vpb-assessment.done</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="telco.vpb-assessment.assessment-received" name="VPB assessment received (provisional or final)" abos:kind="activity" abos:source="register.toml schedule trigger assessment-received">
+      <bpmn:outgoing>telco.vpb-assessment.flow-1</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="telco.vpb-assessment.assessment-received.definition" />
+    </bpmn:startEvent>
+    <bpmn:userTask id="telco.vpb-assessment.record-due-dates" name="Record the due dates (abos assessments record)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'When an assessment arrives'">
+      <bpmn:documentation>The same day. An assessment that is not recorded is never checked, and the KCI cannot see that it was missed.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-1</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-assessment.pay-instalment" name="Pay the instalment, or schedule the payment" abos:kind="activity" abos:source="register.toml control telco.tax-payment-check.vpb, preparer = managing-director" abos:inferred="true">
+      <bpmn:documentation>Inferred position: the register says the managing director approves and makes the payment, not when.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-2</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-3</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateCatchEvent id="telco.vpb-assessment.run-date-reached" name="Run date: due date minus 5 working days" abos:kind="activity" abos:source="register.toml control schedule (ADR-117)">
+      <bpmn:documentation>run_working_days_before = 5 from the payment term on the assessment</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-3</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-4</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vpb-assessment.run-date-reached.definition" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="telco.vpb-assessment.see-what-is-due" name="See what is due (abos controls status)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 1">
+      <bpmn:incoming>telco.vpb-assessment.flow-4</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-assessment.log-in-to-portal" name="Log in to the tax portal (eHerkenning)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 2">
+      <bpmn:documentation>The login gives the software agent access only; the agent reads the status and takes the screenprint.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-5</bpmn:incoming>
+      <bpmn:incoming>telco.vpb-assessment.flow-12</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-6</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="telco.tax-payment-check.vpb" name="Payment check: instalment paid or scheduled by its due date?" abos:kind="control" abos:control="telco.tax-payment-check.vpb" abos:period="assessment">
+      <bpmn:documentation>register.toml control telco.tax-payment-check.vpb; Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), steps 3-6. Period is &lt;assessment&gt;/&lt;instalment&gt;, e.g. V2027-1/2.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-6</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-8</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="telco.vpb-assessment.data-7"><bpmn:targetRef>telco.vpb-assessment.evidence-store</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="telco.vpb-assessment.checks-pass" name="Check passes?" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 5">
+      <bpmn:incoming>telco.vpb-assessment.flow-8</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-9</bpmn:outgoing>
+      <bpmn:outgoing>telco.vpb-assessment.flow-10</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="telco.vpb-assessment.done" name="Evaluations recorded (ControlEvaluated)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 6">
+      <bpmn:incoming>telco.vpb-assessment.flow-9</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="telco.vpb-assessment.escalate-fail" name="Escalate the fail (same day)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7" abos:inferred="true">
+      <bpmn:documentation>Inferred: the procedure says 'escalate the same day' without naming who escalates; the controller owns the checks and judges an exception.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-10</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-11</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-assessment.file-or-pay" name="Pay the instalment" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7">
+      <bpmn:incoming>telco.vpb-assessment.flow-11</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-12</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="telco.vpb-assessment.run-missed" name="Run date + 2 working days, nothing recorded" attachedToRef="telco.vpb-assessment.log-in-to-portal" cancelActivity="false" abos:kind="activity" abos:source="register.toml indicator telco.tax-checks-on-time" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>KCI telco.tax-checks-on-time: grace_working_days = 2. Breach is computed (KCIBreached), never recorded.</bpmn:documentation>
+      <bpmn:outgoing>telco.vpb-assessment.flow-13</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vpb-assessment.run-missed.definition" />
+    </bpmn:boundaryEvent>
+    <bpmn:userTask id="telco.vpb-assessment.escalate-missed-run" name="Escalate the missed run (KCI breached)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 1" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:incoming>telco.vpb-assessment.flow-13</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-14</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vpb-assessment.resolve-breach" name="Resolve the breach (abos indicators resolve)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 3" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>Only after the late evaluation is recorded (ADR-119 §4). Recording it late does not end the breach.</bpmn:documentation>
+      <bpmn:incoming>telco.vpb-assessment.flow-14</bpmn:incoming>
+      <bpmn:outgoing>telco.vpb-assessment.flow-15</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="telco.vpb-assessment.breach-resolved" name="Breach resolved (BreachResolved)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run'">
+      <bpmn:incoming>telco.vpb-assessment.flow-15</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-1" sourceRef="telco.vpb-assessment.assessment-received" targetRef="telco.vpb-assessment.record-due-dates" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-2" sourceRef="telco.vpb-assessment.record-due-dates" targetRef="telco.vpb-assessment.pay-instalment" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-3" sourceRef="telco.vpb-assessment.pay-instalment" targetRef="telco.vpb-assessment.run-date-reached" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-4" sourceRef="telco.vpb-assessment.run-date-reached" targetRef="telco.vpb-assessment.see-what-is-due" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-5" sourceRef="telco.vpb-assessment.see-what-is-due" targetRef="telco.vpb-assessment.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-6" sourceRef="telco.vpb-assessment.log-in-to-portal" targetRef="telco.tax-payment-check.vpb" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-8" sourceRef="telco.tax-payment-check.vpb" targetRef="telco.vpb-assessment.checks-pass" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-9" name="Yes" sourceRef="telco.vpb-assessment.checks-pass" targetRef="telco.vpb-assessment.done" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-10" name="No" sourceRef="telco.vpb-assessment.checks-pass" targetRef="telco.vpb-assessment.escalate-fail" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-11" sourceRef="telco.vpb-assessment.escalate-fail" targetRef="telco.vpb-assessment.file-or-pay" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-12" name="Re-check (--supersedes)" sourceRef="telco.vpb-assessment.file-or-pay" targetRef="telco.vpb-assessment.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-13" sourceRef="telco.vpb-assessment.run-missed" targetRef="telco.vpb-assessment.escalate-missed-run" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-14" sourceRef="telco.vpb-assessment.escalate-missed-run" targetRef="telco.vpb-assessment.resolve-breach" />
+    <bpmn:sequenceFlow id="telco.vpb-assessment.flow-15" sourceRef="telco.vpb-assessment.resolve-breach" targetRef="telco.vpb-assessment.breach-resolved" />
+    <bpmn:dataStoreReference id="telco.vpb-assessment.evidence-store" name="Evidence store: screenprint + SHA-256 (local, FT_DATA_DIR)" />
+    <bpmn:textAnnotation id="telco.vpb-assessment.note-per-instalment"><bpmn:text>Runs once per instalment: a provisional assessment paid in instalments has one due date each.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="telco.vpb-assessment.note-per-instalment.link" sourceRef="telco.vpb-assessment.note-per-instalment" targetRef="telco.vpb-assessment.assessment-received" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="diagram.telco.vpb-annual" name="VPB corporate income tax, annual">
+    <bpmndi:BPMNPlane id="plane.telco.vpb-annual" bpmnElement="collaboration.telco.vpb-annual">
+      <bpmndi:BPMNShape id="participant.telco.vpb-annual.di" bpmnElement="participant.telco.vpb-annual" isHorizontal="true">
+        <dc:Bounds x="80" y="40" width="1655" height="500" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.lane.md.di" bpmnElement="telco.vpb-annual.lane.md" isHorizontal="true">
+        <dc:Bounds x="110" y="40" width="1625" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.lane.controller.di" bpmnElement="telco.vpb-annual.lane.controller" isHorizontal="true">
+        <dc:Bounds x="110" y="190" width="1625" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.lane.agent.di" bpmnElement="telco.vpb-annual.lane.agent" isHorizontal="true">
+        <dc:Bounds x="110" y="340" width="1625" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.year-ended.di" bpmnElement="telco.vpb-annual.year-ended">
+        <dc:Bounds x="192" y="97" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="150" y="139" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.prepare-and-file-return.di" bpmnElement="telco.vpb-annual.prepare-and-file-return">
+        <dc:Bounds x="310" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.run-date-reached.di" bpmnElement="telco.vpb-annual.run-date-reached">
+        <dc:Bounds x="522" y="247" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="480" y="289" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.see-what-is-due.di" bpmnElement="telco.vpb-annual.see-what-is-due">
+        <dc:Bounds x="640" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.log-in-to-portal.di" bpmnElement="telco.vpb-annual.log-in-to-portal">
+        <dc:Bounds x="805" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-filing-check.vpb.di" bpmnElement="telco.tax-filing-check.vpb">
+        <dc:Bounds x="970" y="368" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.checks-pass.di" bpmnElement="telco.vpb-annual.checks-pass">
+        <dc:Bounds x="1340" y="385" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1305" y="441" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.done.di" bpmnElement="telco.vpb-annual.done">
+        <dc:Bounds x="1512" y="392" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1470" y="434" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.escalate-fail.di" bpmnElement="telco.vpb-annual.escalate-fail">
+        <dc:Bounds x="1300" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.file-or-pay.di" bpmnElement="telco.vpb-annual.file-or-pay">
+        <dc:Bounds x="1300" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.run-missed.di" bpmnElement="telco.vpb-annual.run-missed">
+        <dc:Bounds x="887" y="139" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="927" y="173" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.escalate-missed-run.di" bpmnElement="telco.vpb-annual.escalate-missed-run">
+        <dc:Bounds x="970" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.resolve-breach.di" bpmnElement="telco.vpb-annual.resolve-breach">
+        <dc:Bounds x="970" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.breach-resolved.di" bpmnElement="telco.vpb-annual.breach-resolved">
+        <dc:Bounds x="1182" y="97" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1140" y="139" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.evidence-store.di" bpmnElement="telco.vpb-annual.evidence-store">
+        <dc:Bounds x="1010" y="470" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1067" y="481" width="130" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-annual.note-no-yearend.di" bpmnElement="telco.vpb-annual.note-no-yearend">
+        <dc:Bounds x="455" y="-10" width="270" height="46" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-1.di" bpmnElement="telco.vpb-annual.flow-1">
+        <di:waypoint x="228" y="115" />
+        <di:waypoint x="310" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-2.di" bpmnElement="telco.vpb-annual.flow-2">
+        <di:waypoint x="440" y="115" />
+        <di:waypoint x="481" y="115" />
+        <di:waypoint x="481" y="265" />
+        <di:waypoint x="522" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-3.di" bpmnElement="telco.vpb-annual.flow-3">
+        <di:waypoint x="558" y="265" />
+        <di:waypoint x="640" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-4.di" bpmnElement="telco.vpb-annual.flow-4">
+        <di:waypoint x="770" y="265" />
+        <di:waypoint x="788" y="265" />
+        <di:waypoint x="788" y="115" />
+        <di:waypoint x="805" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-5.di" bpmnElement="telco.vpb-annual.flow-5">
+        <di:waypoint x="835" y="157" />
+        <di:waypoint x="835" y="410" />
+        <di:waypoint x="970" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-7.di" bpmnElement="telco.vpb-annual.flow-7">
+        <di:waypoint x="1100" y="410" />
+        <di:waypoint x="1340" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-8.di" bpmnElement="telco.vpb-annual.flow-8">
+        <di:waypoint x="1390" y="410" />
+        <di:waypoint x="1512" y="410" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1396" y="392" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-9.di" bpmnElement="telco.vpb-annual.flow-9">
+        <di:waypoint x="1365" y="385" />
+        <di:waypoint x="1365" y="307" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1371" y="339" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-10.di" bpmnElement="telco.vpb-annual.flow-10">
+        <di:waypoint x="1365" y="223" />
+        <di:waypoint x="1365" y="157" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-11.di" bpmnElement="telco.vpb-annual.flow-11">
+        <di:waypoint x="1365" y="73" />
+        <di:waypoint x="1365" y="54" />
+        <di:waypoint x="870" y="54" />
+        <di:waypoint x="870" y="73" />
+        <bpmndi:BPMNLabel><dc:Bounds x="882" y="36" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-12.di" bpmnElement="telco.vpb-annual.flow-12">
+        <di:waypoint x="905" y="175" />
+        <di:waypoint x="905" y="265" />
+        <di:waypoint x="970" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-13.di" bpmnElement="telco.vpb-annual.flow-13">
+        <di:waypoint x="1035" y="223" />
+        <di:waypoint x="1035" y="157" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.flow-14.di" bpmnElement="telco.vpb-annual.flow-14">
+        <di:waypoint x="1100" y="115" />
+        <di:waypoint x="1182" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.data-6.di" bpmnElement="telco.vpb-annual.data-6">
+        <di:waypoint x="1035" y="452" />
+        <di:waypoint x="1047" y="470" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-annual.note-no-yearend.link.di" bpmnElement="telco.vpb-annual.note-no-yearend.link">
+        <di:waypoint x="455" y="13" />
+        <di:waypoint x="375" y="73" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="participant.telco.vpb-assessment.di" bpmnElement="participant.telco.vpb-assessment" isHorizontal="true">
+        <dc:Bounds x="80" y="580" width="1820" height="500" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.lane.md.di" bpmnElement="telco.vpb-assessment.lane.md" isHorizontal="true">
+        <dc:Bounds x="110" y="580" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.lane.controller.di" bpmnElement="telco.vpb-assessment.lane.controller" isHorizontal="true">
+        <dc:Bounds x="110" y="730" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.lane.agent.di" bpmnElement="telco.vpb-assessment.lane.agent" isHorizontal="true">
+        <dc:Bounds x="110" y="880" width="1790" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.assessment-received.di" bpmnElement="telco.vpb-assessment.assessment-received">
+        <dc:Bounds x="192" y="787" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="150" y="829" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.record-due-dates.di" bpmnElement="telco.vpb-assessment.record-due-dates">
+        <dc:Bounds x="310" y="763" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.pay-instalment.di" bpmnElement="telco.vpb-assessment.pay-instalment">
+        <dc:Bounds x="475" y="613" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.run-date-reached.di" bpmnElement="telco.vpb-assessment.run-date-reached">
+        <dc:Bounds x="687" y="787" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="645" y="829" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.see-what-is-due.di" bpmnElement="telco.vpb-assessment.see-what-is-due">
+        <dc:Bounds x="805" y="763" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.log-in-to-portal.di" bpmnElement="telco.vpb-assessment.log-in-to-portal">
+        <dc:Bounds x="970" y="613" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-payment-check.vpb.di" bpmnElement="telco.tax-payment-check.vpb">
+        <dc:Bounds x="1135" y="908" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.checks-pass.di" bpmnElement="telco.vpb-assessment.checks-pass">
+        <dc:Bounds x="1505" y="925" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1470" y="981" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.done.di" bpmnElement="telco.vpb-assessment.done">
+        <dc:Bounds x="1677" y="932" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1635" y="974" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.escalate-fail.di" bpmnElement="telco.vpb-assessment.escalate-fail">
+        <dc:Bounds x="1465" y="763" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.file-or-pay.di" bpmnElement="telco.vpb-assessment.file-or-pay">
+        <dc:Bounds x="1465" y="613" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.run-missed.di" bpmnElement="telco.vpb-assessment.run-missed">
+        <dc:Bounds x="1052" y="679" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1092" y="713" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.escalate-missed-run.di" bpmnElement="telco.vpb-assessment.escalate-missed-run">
+        <dc:Bounds x="1135" y="763" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.resolve-breach.di" bpmnElement="telco.vpb-assessment.resolve-breach">
+        <dc:Bounds x="1135" y="613" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.breach-resolved.di" bpmnElement="telco.vpb-assessment.breach-resolved">
+        <dc:Bounds x="1347" y="637" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1305" y="679" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.evidence-store.di" bpmnElement="telco.vpb-assessment.evidence-store">
+        <dc:Bounds x="1175" y="1010" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1232" y="1021" width="130" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vpb-assessment.note-per-instalment.di" bpmnElement="telco.vpb-assessment.note-per-instalment">
+        <dc:Bounds x="150" y="645" width="240" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-1.di" bpmnElement="telco.vpb-assessment.flow-1">
+        <di:waypoint x="228" y="805" />
+        <di:waypoint x="310" y="805" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-2.di" bpmnElement="telco.vpb-assessment.flow-2">
+        <di:waypoint x="440" y="805" />
+        <di:waypoint x="458" y="805" />
+        <di:waypoint x="458" y="655" />
+        <di:waypoint x="475" y="655" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-3.di" bpmnElement="telco.vpb-assessment.flow-3">
+        <di:waypoint x="605" y="655" />
+        <di:waypoint x="646" y="655" />
+        <di:waypoint x="646" y="805" />
+        <di:waypoint x="687" y="805" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-4.di" bpmnElement="telco.vpb-assessment.flow-4">
+        <di:waypoint x="723" y="805" />
+        <di:waypoint x="805" y="805" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-5.di" bpmnElement="telco.vpb-assessment.flow-5">
+        <di:waypoint x="935" y="805" />
+        <di:waypoint x="952" y="805" />
+        <di:waypoint x="952" y="655" />
+        <di:waypoint x="970" y="655" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-6.di" bpmnElement="telco.vpb-assessment.flow-6">
+        <di:waypoint x="1000" y="697" />
+        <di:waypoint x="1000" y="950" />
+        <di:waypoint x="1135" y="950" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-8.di" bpmnElement="telco.vpb-assessment.flow-8">
+        <di:waypoint x="1265" y="950" />
+        <di:waypoint x="1505" y="950" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-9.di" bpmnElement="telco.vpb-assessment.flow-9">
+        <di:waypoint x="1555" y="950" />
+        <di:waypoint x="1677" y="950" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1561" y="932" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-10.di" bpmnElement="telco.vpb-assessment.flow-10">
+        <di:waypoint x="1530" y="925" />
+        <di:waypoint x="1530" y="847" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1536" y="879" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-11.di" bpmnElement="telco.vpb-assessment.flow-11">
+        <di:waypoint x="1530" y="763" />
+        <di:waypoint x="1530" y="697" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-12.di" bpmnElement="telco.vpb-assessment.flow-12">
+        <di:waypoint x="1530" y="613" />
+        <di:waypoint x="1530" y="594" />
+        <di:waypoint x="1035" y="594" />
+        <di:waypoint x="1035" y="613" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1047" y="576" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-13.di" bpmnElement="telco.vpb-assessment.flow-13">
+        <di:waypoint x="1070" y="715" />
+        <di:waypoint x="1070" y="805" />
+        <di:waypoint x="1135" y="805" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-14.di" bpmnElement="telco.vpb-assessment.flow-14">
+        <di:waypoint x="1200" y="763" />
+        <di:waypoint x="1200" y="697" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.flow-15.di" bpmnElement="telco.vpb-assessment.flow-15">
+        <di:waypoint x="1265" y="655" />
+        <di:waypoint x="1347" y="655" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.data-7.di" bpmnElement="telco.vpb-assessment.data-7">
+        <di:waypoint x="1200" y="992" />
+        <di:waypoint x="1212" y="1010" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vpb-assessment.note-per-instalment.link.di" bpmnElement="telco.vpb-assessment.note-per-instalment.link">
+        <di:waypoint x="150" y="675" />
+        <di:waypoint x="210" y="787" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

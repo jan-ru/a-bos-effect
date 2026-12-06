@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:abos="https://github.com/jan-ru/a-bos-effect/bpmn"
+                  id="definitions.telco.vat-quarterly"
+                  targetNamespace="https://github.com/jan-ru/a-bos-effect/processes/telco.vat-quarterly"
+                  exporter="a-bos-effect (derived from register.toml and the procedures)"
+                  exporterVersion="1">
+  <bpmn:collaboration id="collaboration.telco.vat-quarterly">
+    <bpmn:participant id="participant.telco.vat-quarterly" name="VAT (BTW), quarterly (Telco B.V.)" processRef="telco.vat-quarterly" />
+    <bpmn:participant id="participant.telco.vat-yearend" name="VAT year-end check, annual (Telco B.V.)" processRef="telco.vat-yearend" />
+  </bpmn:collaboration>
+  <bpmn:process id="telco.vat-quarterly" name="VAT (BTW), quarterly (Telco B.V.)" isExecutable="false">
+    <bpmn:documentation>One run per quarter. Deadline: one month after the quarter (deadline_months_after = 1); the checks run 5 working days before it. Derived from register.toml controls telco.tax-filing-check.vat and telco.tax-payment-check.vat, indicator telco.tax-checks-on-time, and Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md).</bpmn:documentation>
+    <bpmn:laneSet id="telco.vat-quarterly.lanes">
+      <bpmn:lane id="telco.vat-quarterly.lane.md" name="Managing director">
+        <bpmn:flowNodeRef>telco.vat-quarterly.quarter-ended</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.prepare-and-file-return</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.approve-and-pay</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.log-in-to-portal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.file-or-pay</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.run-missed</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.resolve-breach</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.breach-resolved</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vat-quarterly.lane.controller" name="Controller">
+        <bpmn:flowNodeRef>telco.vat-quarterly.run-date-reached</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.see-what-is-due</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.escalate-fail</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.escalate-missed-run</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vat-quarterly.lane.agent" name="Software agent">
+        <bpmn:flowNodeRef>telco.tax-filing-check.vat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.tax-payment-check.vat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.checks-pass</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-quarterly.done</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="telco.vat-quarterly.quarter-ended" name="Quarter ended" abos:kind="activity" abos:source="register.toml schedule period = quarter">
+      <bpmn:outgoing>telco.vat-quarterly.flow-1</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vat-quarterly.quarter-ended.definition" />
+    </bpmn:startEvent>
+    <bpmn:userTask id="telco.vat-quarterly.prepare-and-file-return" name="Prepare and file the VAT return (from Exact Online)" abos:kind="activity" abos:source="register.toml control telco.tax-filing-check.vat, preparer = managing-director; risk telco.tax-return-wrong.vat (Exact Online)" abos:inferred="true">
+      <bpmn:documentation>Inferred: the register names the managing director as preparer and Exact Online as the source; the steps are not documented.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-1</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vat-quarterly.approve-and-pay" name="Approve and pay the VAT due" abos:kind="activity" abos:source="register.toml control telco.tax-payment-check.vat, preparer = managing-director" abos:inferred="true">
+      <bpmn:documentation>Inferred order: paid after the return is filed; due with the filing.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-2</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-3</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateCatchEvent id="telco.vat-quarterly.run-date-reached" name="Run date: deadline minus 5 working days" abos:kind="activity" abos:source="register.toml control schedule (ADR-117)">
+      <bpmn:documentation>deadline_months_after = 1, run_working_days_before = 5 (NL working days, src/Workdays.ts)</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-3</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-4</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vat-quarterly.run-date-reached.definition" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="telco.vat-quarterly.see-what-is-due" name="See what is due (abos controls status)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 1">
+      <bpmn:incoming>telco.vat-quarterly.flow-4</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vat-quarterly.log-in-to-portal" name="Log in to the tax portal (eHerkenning)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 2">
+      <bpmn:documentation>The login gives the software agent access only; the agent reads the status and takes the screenprint.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-5</bpmn:incoming>
+      <bpmn:incoming>telco.vat-quarterly.flow-14</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-6</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="telco.tax-filing-check.vat" name="Filing check: VAT return filed by the deadline?" abos:kind="control" abos:control="telco.tax-filing-check.vat" abos:period="quarter">
+      <bpmn:documentation>register.toml control telco.tax-filing-check.vat; Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), steps 3-6.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-6</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-8</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="telco.vat-quarterly.data-7"><bpmn:targetRef>telco.vat-quarterly.evidence-store</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="telco.tax-payment-check.vat" name="Payment check: VAT paid or scheduled by the due date?" abos:kind="control" abos:control="telco.tax-payment-check.vat" abos:period="quarter">
+      <bpmn:documentation>register.toml control telco.tax-payment-check.vat; Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), steps 3-6.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-8</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-10</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="telco.vat-quarterly.data-9"><bpmn:targetRef>telco.vat-quarterly.evidence-store</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="telco.vat-quarterly.checks-pass" name="Both checks pass?" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 5">
+      <bpmn:incoming>telco.vat-quarterly.flow-10</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-11</bpmn:outgoing>
+      <bpmn:outgoing>telco.vat-quarterly.flow-12</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="telco.vat-quarterly.done" name="Evaluations recorded (ControlEvaluated)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 6">
+      <bpmn:incoming>telco.vat-quarterly.flow-11</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="telco.vat-quarterly.escalate-fail" name="Escalate the fail (same day)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7" abos:inferred="true">
+      <bpmn:documentation>Inferred: the procedure says 'escalate the same day' without naming who escalates; the controller owns the checks and judges an exception.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-12</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-13</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vat-quarterly.file-or-pay" name="File the return, or pay" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), step 7">
+      <bpmn:incoming>telco.vat-quarterly.flow-13</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-14</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:boundaryEvent id="telco.vat-quarterly.run-missed" name="Run date + 2 working days, nothing recorded" attachedToRef="telco.vat-quarterly.log-in-to-portal" cancelActivity="false" abos:kind="activity" abos:source="register.toml indicator telco.tax-checks-on-time" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>KCI telco.tax-checks-on-time: grace_working_days = 2. Breach is computed (KCIBreached), never recorded.</bpmn:documentation>
+      <bpmn:outgoing>telco.vat-quarterly.flow-15</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="telco.vat-quarterly.run-missed.definition" />
+    </bpmn:boundaryEvent>
+    <bpmn:userTask id="telco.vat-quarterly.escalate-missed-run" name="Escalate the missed run (KCI breached)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 1" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:incoming>telco.vat-quarterly.flow-15</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-16</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="telco.vat-quarterly.resolve-breach" name="Resolve the breach (abos indicators resolve)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run', step 3" abos:indicator="telco.tax-checks-on-time">
+      <bpmn:documentation>Only after the late evaluation is recorded (ADR-119 §4). Recording it late does not end the breach.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-quarterly.flow-16</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-quarterly.flow-17</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="telco.vat-quarterly.breach-resolved" name="Breach resolved (BreachResolved)" abos:kind="activity" abos:source="Procedure telco.tax-portal-check (a-bos/docs/processes/telco-tax-portal-check.md), 'A missed run'">
+      <bpmn:incoming>telco.vat-quarterly.flow-17</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-1" sourceRef="telco.vat-quarterly.quarter-ended" targetRef="telco.vat-quarterly.prepare-and-file-return" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-2" sourceRef="telco.vat-quarterly.prepare-and-file-return" targetRef="telco.vat-quarterly.approve-and-pay" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-3" sourceRef="telco.vat-quarterly.approve-and-pay" targetRef="telco.vat-quarterly.run-date-reached" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-4" sourceRef="telco.vat-quarterly.run-date-reached" targetRef="telco.vat-quarterly.see-what-is-due" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-5" sourceRef="telco.vat-quarterly.see-what-is-due" targetRef="telco.vat-quarterly.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-6" sourceRef="telco.vat-quarterly.log-in-to-portal" targetRef="telco.tax-filing-check.vat" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-8" sourceRef="telco.tax-filing-check.vat" targetRef="telco.tax-payment-check.vat" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-10" sourceRef="telco.tax-payment-check.vat" targetRef="telco.vat-quarterly.checks-pass" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-11" name="Yes" sourceRef="telco.vat-quarterly.checks-pass" targetRef="telco.vat-quarterly.done" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-12" name="No" sourceRef="telco.vat-quarterly.checks-pass" targetRef="telco.vat-quarterly.escalate-fail" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-13" sourceRef="telco.vat-quarterly.escalate-fail" targetRef="telco.vat-quarterly.file-or-pay" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-14" name="Re-check (--supersedes)" sourceRef="telco.vat-quarterly.file-or-pay" targetRef="telco.vat-quarterly.log-in-to-portal" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-15" sourceRef="telco.vat-quarterly.run-missed" targetRef="telco.vat-quarterly.escalate-missed-run" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-16" sourceRef="telco.vat-quarterly.escalate-missed-run" targetRef="telco.vat-quarterly.resolve-breach" />
+    <bpmn:sequenceFlow id="telco.vat-quarterly.flow-17" sourceRef="telco.vat-quarterly.resolve-breach" targetRef="telco.vat-quarterly.breach-resolved" />
+    <bpmn:dataStoreReference id="telco.vat-quarterly.evidence-store" name="Evidence store: screenprint + SHA-256 (local, FT_DATA_DIR)" />
+  </bpmn:process>
+  <bpmn:process id="telco.vat-yearend" name="VAT year-end check, annual (Telco B.V.)" isExecutable="false">
+    <bpmn:documentation>The VAT returns of the year checked for correctness while the financial statements are compiled. Derived from register.toml control telco.tax-return-yearend-check.vat and Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md).</bpmn:documentation>
+    <bpmn:laneSet id="telco.vat-yearend.lanes">
+      <bpmn:lane id="telco.vat-yearend.lane.accountant" name="External accountant">
+        <bpmn:flowNodeRef>telco.vat-yearend.compilation-started</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.tax-return-yearend-check.vat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-yearend.difference-over-tolerance</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>telco.vat-yearend.statements-signed</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="telco.vat-yearend.lane.md" name="Managing director">
+        <bpmn:flowNodeRef>telco.vat-yearend.file-correction</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="telco.vat-yearend.compilation-started" name="Financial statements being compiled" abos:kind="activity" abos:source="register.toml schedule trigger financial-statements-compiled">
+      <bpmn:outgoing>telco.vat-yearend.flow-1</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:userTask id="telco.tax-return-yearend-check.vat" name="Compare the four VAT returns with the VAT accounts in Exact Online" abos:kind="control" abos:control="telco.tax-return-yearend-check.vat" abos:period="year">
+      <bpmn:documentation>register.toml control telco.tax-return-yearend-check.vat; Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), steps 1-2. Tolerance EUR 100.</bpmn:documentation>
+      <bpmn:incoming>telco.vat-yearend.flow-1</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-yearend.flow-2</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="telco.vat-yearend.difference-over-tolerance" name="Difference of EUR 100 or more?" abos:kind="activity" abos:source="Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), step 2">
+      <bpmn:incoming>telco.vat-yearend.flow-2</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-yearend.flow-3</bpmn:outgoing>
+      <bpmn:outgoing>telco.vat-yearend.flow-4</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="telco.vat-yearend.file-correction" name="File a supplementary return (suppletie)" abos:kind="activity" abos:source="Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), step 3">
+      <bpmn:incoming>telco.vat-yearend.flow-3</bpmn:incoming>
+      <bpmn:outgoing>telco.vat-yearend.flow-5</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="telco.vat-yearend.statements-signed" name="Signed financial statements kept as evidence" abos:kind="activity" abos:source="Procedure telco.tax-yearend-check (a-bos/docs/processes/telco-tax-yearend-check.md), step 4">
+      <bpmn:incoming>telco.vat-yearend.flow-4</bpmn:incoming>
+      <bpmn:incoming>telco.vat-yearend.flow-5</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="telco.vat-yearend.flow-1" sourceRef="telco.vat-yearend.compilation-started" targetRef="telco.tax-return-yearend-check.vat" />
+    <bpmn:sequenceFlow id="telco.vat-yearend.flow-2" sourceRef="telco.tax-return-yearend-check.vat" targetRef="telco.vat-yearend.difference-over-tolerance" />
+    <bpmn:sequenceFlow id="telco.vat-yearend.flow-3" name="Yes" sourceRef="telco.vat-yearend.difference-over-tolerance" targetRef="telco.vat-yearend.file-correction" />
+    <bpmn:sequenceFlow id="telco.vat-yearend.flow-4" name="No" sourceRef="telco.vat-yearend.difference-over-tolerance" targetRef="telco.vat-yearend.statements-signed" />
+    <bpmn:sequenceFlow id="telco.vat-yearend.flow-5" sourceRef="telco.vat-yearend.file-correction" targetRef="telco.vat-yearend.statements-signed" />
+    <bpmn:textAnnotation id="telco.vat-yearend.note-tolerance"><bpmn:text>Tolerance EUR 100 is still to be confirmed by the accountant (procedure).</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="telco.vat-yearend.note-tolerance.link" sourceRef="telco.vat-yearend.note-tolerance" targetRef="telco.tax-return-yearend-check.vat" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="diagram.telco.vat-quarterly" name="VAT, quarterly">
+    <bpmndi:BPMNPlane id="plane.telco.vat-quarterly" bpmnElement="collaboration.telco.vat-quarterly">
+      <bpmndi:BPMNShape id="participant.telco.vat-quarterly.di" bpmnElement="participant.telco.vat-quarterly" isHorizontal="true">
+        <dc:Bounds x="80" y="40" width="1820" height="500" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.lane.md.di" bpmnElement="telco.vat-quarterly.lane.md" isHorizontal="true">
+        <dc:Bounds x="110" y="40" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.lane.controller.di" bpmnElement="telco.vat-quarterly.lane.controller" isHorizontal="true">
+        <dc:Bounds x="110" y="190" width="1790" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.lane.agent.di" bpmnElement="telco.vat-quarterly.lane.agent" isHorizontal="true">
+        <dc:Bounds x="110" y="340" width="1790" height="200" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.quarter-ended.di" bpmnElement="telco.vat-quarterly.quarter-ended">
+        <dc:Bounds x="192" y="97" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="150" y="139" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.prepare-and-file-return.di" bpmnElement="telco.vat-quarterly.prepare-and-file-return">
+        <dc:Bounds x="310" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.approve-and-pay.di" bpmnElement="telco.vat-quarterly.approve-and-pay">
+        <dc:Bounds x="475" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.run-date-reached.di" bpmnElement="telco.vat-quarterly.run-date-reached">
+        <dc:Bounds x="687" y="247" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="645" y="289" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.see-what-is-due.di" bpmnElement="telco.vat-quarterly.see-what-is-due">
+        <dc:Bounds x="805" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.log-in-to-portal.di" bpmnElement="telco.vat-quarterly.log-in-to-portal">
+        <dc:Bounds x="970" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-filing-check.vat.di" bpmnElement="telco.tax-filing-check.vat">
+        <dc:Bounds x="1135" y="368" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-payment-check.vat.di" bpmnElement="telco.tax-payment-check.vat">
+        <dc:Bounds x="1300" y="368" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.checks-pass.di" bpmnElement="telco.vat-quarterly.checks-pass">
+        <dc:Bounds x="1505" y="385" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1470" y="441" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.done.di" bpmnElement="telco.vat-quarterly.done">
+        <dc:Bounds x="1677" y="392" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1635" y="434" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.escalate-fail.di" bpmnElement="telco.vat-quarterly.escalate-fail">
+        <dc:Bounds x="1465" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.file-or-pay.di" bpmnElement="telco.vat-quarterly.file-or-pay">
+        <dc:Bounds x="1465" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.run-missed.di" bpmnElement="telco.vat-quarterly.run-missed">
+        <dc:Bounds x="1052" y="139" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1092" y="173" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.escalate-missed-run.di" bpmnElement="telco.vat-quarterly.escalate-missed-run">
+        <dc:Bounds x="1135" y="223" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.resolve-breach.di" bpmnElement="telco.vat-quarterly.resolve-breach">
+        <dc:Bounds x="1135" y="73" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.breach-resolved.di" bpmnElement="telco.vat-quarterly.breach-resolved">
+        <dc:Bounds x="1347" y="97" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1305" y="139" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-quarterly.evidence-store.di" bpmnElement="telco.vat-quarterly.evidence-store">
+        <dc:Bounds x="1258" y="470" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1314" y="481" width="130" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-1.di" bpmnElement="telco.vat-quarterly.flow-1">
+        <di:waypoint x="228" y="115" />
+        <di:waypoint x="310" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-2.di" bpmnElement="telco.vat-quarterly.flow-2">
+        <di:waypoint x="440" y="115" />
+        <di:waypoint x="475" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-3.di" bpmnElement="telco.vat-quarterly.flow-3">
+        <di:waypoint x="605" y="115" />
+        <di:waypoint x="646" y="115" />
+        <di:waypoint x="646" y="265" />
+        <di:waypoint x="687" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-4.di" bpmnElement="telco.vat-quarterly.flow-4">
+        <di:waypoint x="723" y="265" />
+        <di:waypoint x="805" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-5.di" bpmnElement="telco.vat-quarterly.flow-5">
+        <di:waypoint x="935" y="265" />
+        <di:waypoint x="952" y="265" />
+        <di:waypoint x="952" y="115" />
+        <di:waypoint x="970" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-6.di" bpmnElement="telco.vat-quarterly.flow-6">
+        <di:waypoint x="1000" y="157" />
+        <di:waypoint x="1000" y="410" />
+        <di:waypoint x="1135" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-8.di" bpmnElement="telco.vat-quarterly.flow-8">
+        <di:waypoint x="1265" y="410" />
+        <di:waypoint x="1300" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-10.di" bpmnElement="telco.vat-quarterly.flow-10">
+        <di:waypoint x="1430" y="410" />
+        <di:waypoint x="1505" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-11.di" bpmnElement="telco.vat-quarterly.flow-11">
+        <di:waypoint x="1555" y="410" />
+        <di:waypoint x="1677" y="410" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1561" y="392" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-12.di" bpmnElement="telco.vat-quarterly.flow-12">
+        <di:waypoint x="1530" y="385" />
+        <di:waypoint x="1530" y="307" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1536" y="339" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-13.di" bpmnElement="telco.vat-quarterly.flow-13">
+        <di:waypoint x="1530" y="223" />
+        <di:waypoint x="1530" y="157" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-14.di" bpmnElement="telco.vat-quarterly.flow-14">
+        <di:waypoint x="1530" y="73" />
+        <di:waypoint x="1530" y="54" />
+        <di:waypoint x="1035" y="54" />
+        <di:waypoint x="1035" y="73" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1047" y="36" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-15.di" bpmnElement="telco.vat-quarterly.flow-15">
+        <di:waypoint x="1070" y="175" />
+        <di:waypoint x="1070" y="265" />
+        <di:waypoint x="1135" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-16.di" bpmnElement="telco.vat-quarterly.flow-16">
+        <di:waypoint x="1200" y="223" />
+        <di:waypoint x="1200" y="157" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.flow-17.di" bpmnElement="telco.vat-quarterly.flow-17">
+        <di:waypoint x="1265" y="115" />
+        <di:waypoint x="1347" y="115" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.data-7.di" bpmnElement="telco.vat-quarterly.data-7">
+        <di:waypoint x="1200" y="452" />
+        <di:waypoint x="1270" y="470" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-quarterly.data-9.di" bpmnElement="telco.vat-quarterly.data-9">
+        <di:waypoint x="1365" y="452" />
+        <di:waypoint x="1294" y="470" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNShape id="participant.telco.vat-yearend.di" bpmnElement="participant.telco.vat-yearend" isHorizontal="true">
+        <dc:Bounds x="80" y="580" width="995" height="300" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.lane.accountant.di" bpmnElement="telco.vat-yearend.lane.accountant" isHorizontal="true">
+        <dc:Bounds x="110" y="580" width="965" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.lane.md.di" bpmnElement="telco.vat-yearend.lane.md" isHorizontal="true">
+        <dc:Bounds x="110" y="730" width="965" height="150" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.compilation-started.di" bpmnElement="telco.vat-yearend.compilation-started">
+        <dc:Bounds x="192" y="637" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="150" y="679" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.tax-return-yearend-check.vat.di" bpmnElement="telco.tax-return-yearend-check.vat">
+        <dc:Bounds x="310" y="613" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.difference-over-tolerance.di" bpmnElement="telco.vat-yearend.difference-over-tolerance">
+        <dc:Bounds x="515" y="630" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="480" y="686" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.file-correction.di" bpmnElement="telco.vat-yearend.file-correction">
+        <dc:Bounds x="640" y="763" width="130" height="84" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.statements-signed.di" bpmnElement="telco.vat-yearend.statements-signed">
+        <dc:Bounds x="852" y="637" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="810" y="679" width="120" height="40" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="telco.vat-yearend.note-tolerance.di" bpmnElement="telco.vat-yearend.note-tolerance">
+        <dc:Bounds x="465" y="543" width="300" height="40" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="telco.vat-yearend.flow-1.di" bpmnElement="telco.vat-yearend.flow-1">
+        <di:waypoint x="228" y="655" />
+        <di:waypoint x="310" y="655" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-yearend.flow-2.di" bpmnElement="telco.vat-yearend.flow-2">
+        <di:waypoint x="440" y="655" />
+        <di:waypoint x="515" y="655" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-yearend.flow-3.di" bpmnElement="telco.vat-yearend.flow-3">
+        <di:waypoint x="540" y="680" />
+        <di:waypoint x="540" y="805" />
+        <di:waypoint x="640" y="805" />
+        <bpmndi:BPMNLabel><dc:Bounds x="546" y="736" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-yearend.flow-4.di" bpmnElement="telco.vat-yearend.flow-4">
+        <di:waypoint x="565" y="655" />
+        <di:waypoint x="852" y="655" />
+        <bpmndi:BPMNLabel><dc:Bounds x="571" y="637" width="140" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-yearend.flow-5.di" bpmnElement="telco.vat-yearend.flow-5">
+        <di:waypoint x="770" y="805" />
+        <di:waypoint x="811" y="805" />
+        <di:waypoint x="811" y="655" />
+        <di:waypoint x="852" y="655" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="telco.vat-yearend.note-tolerance.link.di" bpmnElement="telco.vat-yearend.note-tolerance.link">
+        <di:waypoint x="465" y="563" />
+        <di:waypoint x="375" y="613" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
