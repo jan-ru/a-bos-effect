@@ -155,6 +155,110 @@ describe("GET /api/status", () => {
     })))
 })
 
+/** `GET /api/risks`, through the typed client. */
+const riskRatings = (asOf?: string) =>
+  Effect.flatMap(
+    HttpApiClient.make(AbosApi),
+    (client) => client.risks.ratings({ query: asOf === undefined ? {} : { as_of: asOf } })
+  )
+
+describe("GET /api/risks", () => {
+  // The KCI telco.tax-checks-on-time watches the filing and payment checks of
+  // LB, VAT and VPB; it is met on 26 November and breached on 29 December.
+  const filingAndPayment = [
+    "telco.tax-filing-late.lb",
+    "telco.tax-filing-late.vat",
+    "telco.tax-filing-late.vpb",
+    "telco.tax-payment-late.lb",
+    "telco.tax-payment-late.vat",
+    "telco.tax-payment-late.vpb"
+  ]
+
+  it.effect("rates every risk in register order, all supported while the KCI is met", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const answer = yield* riskRatings("2026-11-26").pipe(Effect.provide(served({ FT_DATA_DIR: root })))
+      expect(answer.as_of).toBe("2026-11-26")
+      const [entity, ...rest] = answer.entities
+      expect(rest).toEqual([])
+      expect(entity?.entity).toBe("TELCO")
+      expect(entity?.risks.map((r) => r.id)).toEqual([
+        "telco.tax-filing-late.lb",
+        "telco.tax-filing-late.vat",
+        "telco.tax-filing-late.vpb",
+        "telco.tax-return-wrong.lb",
+        "telco.tax-return-wrong.vat",
+        "telco.tax-return-wrong.vpb",
+        "telco.tax-payment-late.lb",
+        "telco.tax-payment-late.vat",
+        "telco.tax-payment-late.vpb"
+      ])
+      expect(entity?.risks.find((r) => r.id === "telco.tax-filing-late.vpb")).toEqual({
+        id: "telco.tax-filing-late.vpb",
+        tax: "VPB",
+        statement: expect.any(String),
+        gross: "3 high",
+        net: "1 low",
+        controls: ["telco.tax-filing-check.vpb"],
+        unsupported: false
+      })
+      expect(entity?.risks.find((r) => r.id === "telco.tax-return-wrong.vpb")).toMatchObject({
+        net: "as gross",
+        controls: []
+      })
+      expect(entity?.risks.filter((r) => r.unsupported)).toEqual([])
+    })))
+
+  it.effect("marks the net rating unsupported for the risks a breached KCI's controls treat", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const answer = yield* riskRatings("2026-12-29").pipe(Effect.provide(served({ FT_DATA_DIR: root })))
+      const risks = answer.entities[0]?.risks ?? []
+      expect(risks.filter((r) => r.unsupported).map((r) => r.id).toSorted()).toEqual(filingAndPayment)
+      expect(risks.filter((r) => !r.unsupported).map((r) => r.id)).toEqual([
+        "telco.tax-return-wrong.lb",
+        "telco.tax-return-wrong.vat",
+        "telco.tax-return-wrong.vpb"
+      ])
+    })))
+
+  it.effect("is as of today in Amsterdam when no date is given", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      yield* TestClock.setTime(Date.parse("2026-12-28T23:30:00Z"))
+      const answer = yield* riskRatings().pipe(Effect.provide(served({ FT_DATA_DIR: root })))
+      expect(answer.as_of).toBe("2026-12-29")
+      expect(answer.entities[0]?.risks.some((r) => r.unsupported)).toBe(true)
+    })))
+
+  it.effect("refuses a date that does not exist with 400", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const response = yield* raw("/api/risks?as_of=2026-02-30").pipe(Effect.provide(served({ FT_DATA_DIR: root })))
+      expect(response.status).toBe(400)
+    })))
+
+  it.effect("answers missing settings with 503 and the message only", () =>
+    node(Effect.gen(function*() {
+      const response = yield* raw("/api/risks?as_of=2026-11-26").pipe(Effect.provide(served({})))
+      expect(response.status).toBe(503)
+      expect(JSON.parse(response.body)).toEqual({
+        _tag: "Unavailable",
+        message: "FT_DATA_DIR is not set: point it at the client-data root"
+      })
+    })))
+
+  it.effect("refuses another Host with 403", () =>
+    node(Effect.gen(function*() {
+      const root = yield* dataRoot
+      const response = yield* withHost("/api/risks?as_of=2026-11-26", "rebound.example").pipe(
+        Effect.provide(served({ FT_DATA_DIR: root }))
+      )
+      expect(response.status).toBe(403)
+      expect(response.body).not.toContain("telco")
+    })))
+})
+
 describe("the Host check (DNS rebinding)", () => {
   it.effect("refuses a request naming another host with 403, and sends no data", () =>
     node(Effect.gen(function*() {

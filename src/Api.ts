@@ -10,7 +10,7 @@
  */
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
-import { IsoDate, StatusData } from "./StatusData.js"
+import { IsoDate, RisksData, StatusData } from "./StatusData.js"
 
 /** The snapshot, and whether its answer is yes. */
 export const StatusAnswer = Schema.Struct({
@@ -28,12 +28,25 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("Unavailable"
   message: Schema.String
 }) {}
 
+/** The date both endpoints take; today in Amsterdam when omitted. */
+const AsOf = { as_of: Schema.optionalKey(IsoDate) }
+
 export class AbosApi extends HttpApi.make("abos").add(
   HttpApiGroup.make("status").add(
     HttpApiEndpoint.get("snapshot", "/api/status", {
-      /** The snapshot's date; today in Amsterdam when omitted. */
-      query: { as_of: Schema.optionalKey(IsoDate) },
+      query: AsOf,
       success: StatusAnswer,
+      error: Unavailable.pipe(HttpApiSchema.status(503))
+    })
+  ),
+  /**
+   * `GET /api/risks`: each entity's risks, their gross and net ratings, and
+   * whether that day's KCIs support the net rating. Not in Python's JSON.
+   */
+  HttpApiGroup.make("risks").add(
+    HttpApiEndpoint.get("ratings", "/api/risks", {
+      query: AsOf,
+      success: RisksData,
       error: Unavailable.pipe(HttpApiSchema.status(503))
     })
   )

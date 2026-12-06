@@ -32,9 +32,9 @@ The PDF report (reportlab) is out of scope.
 | `src/Status.ts` | `abos/status.py` | runs, states and verdicts are plain functions over plain data, as in Python; only rehashing evidence and reading the three stores into a report are Effects |
 | `src/Risks.ts` | `abos/risks.py` | plain functions over the loaded register, which now also decodes risks, risk assessments and scales; Python reads them from the parsed TOML |
 | `src/View.ts` | `abos/view.py` | the report as text, and as JSON data keeping Python's snake_case keys, with `Option` as `null` |
-| `src/StatusData.ts` | (none) | the snapshot's JSON as a `Schema`: `View.asData` returns it, the API sends it, the dashboard will decode it |
+| `src/StatusData.ts` | (none) | the snapshot's JSON and the risks' as `Schema`s: `View.asData` and `View.risksData` return them, the API sends them, the dashboard decodes them |
 | `src/Settings.ts` | `app_config` | `FT_DATA_DIR`, the register and today's date, shared by the CLI and the server |
-| `src/Api.ts`, `src/Server.ts` | (none) | an `HttpApi` with one read-only endpoint, `GET /api/status?as_of=`, and its Node server. A "no" is `200` with `ok: false`; settings that cannot be read are `503` with the message only |
+| `src/Api.ts`, `src/Server.ts` | (none) | an `HttpApi` with two read-only endpoints, `GET /api/status?as_of=` and `GET /api/risks?as_of=` (each risk's gross and net rating, and whether that day's KCIs support the net rating; Python shows these only in its PDF), and its Node server. A "no" is `200` with `ok: false`; settings that cannot be read are `503` with the message only |
 | `web/` | (none) | the status dashboard: one `effect/ui` component (`Dashboard.ts`) whose `GetStatus` query calls the API through `HttpApiClient`, so the browser decodes with the server's `StatusData` Schema. Built by Vite into `dist/web`, which `abos serve` serves at `/` |
 | `src/Cli.ts`, `src/bin.ts` | `abos/cli.py`, `errors`, `app_config.cli_boundary` | `effect/cli` commands; `main` is the one boundary and returns the exit code (ADR-077). Settings come from the `ConfigProvider`, the time from the `Clock`, output from the `Console`, so tests provide them instead of monkeypatching. `FT_DATA_DIR` is required; `ABOS_REGISTER` defaults to the fixture register |
 
@@ -54,6 +54,7 @@ pnpm dev:web       # the dashboard with reloading; /api goes to an abos serve on
 FT_DATA_DIR=/path/to/data pnpm abos controls status --format json
 FT_DATA_DIR=/path/to/data pnpm abos serve      # the dashboard at http://127.0.0.1:8787/
                                                # the API at /api/status?as_of=2026-12-29
+                                               # and /api/risks?as_of=2026-12-29
 ```
 
 `abos serve` listens on `127.0.0.1` unless `--host` says otherwise, and warns when it does: the

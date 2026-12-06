@@ -80,3 +80,37 @@ export const StatusData = Schema.Struct({
   entities: Schema.Array(EntityData)
 })
 export type StatusData = typeof StatusData.Type
+
+/**
+ * One risk as `Risks.ratings` rates it: the ratings as the Python report
+ * prints them, named by the entity's scale.
+ */
+export const RiskData = Schema.Struct({
+  id: Schema.String,
+  /** The tax it concerns (`LB`, `VAT`), or `null`. */
+  tax: Schema.NullOr(Schema.String),
+  statement: Schema.String,
+  /** `2 medium`; `—` when never assessed gross. */
+  gross: Schema.String,
+  /** `1 low`; `as gross` when never assessed net. */
+  net: Schema.String,
+  /** The controls that treat it. */
+  controls: Schema.Array(Schema.String),
+  /** A breached KCI watches one of its controls, so the evidence does not support the net rating (ADR-119 §4). */
+  unsupported: Schema.Boolean
+})
+export type RiskData = typeof RiskData.Type
+
+/** An entity's risks, in register order. */
+export const EntityRisksData = Schema.Struct({
+  entity: Schema.String,
+  risks: Schema.Array(RiskData)
+})
+export type EntityRisksData = typeof EntityRisksData.Type
+
+/** The risks as of a date: whether each net rating is supported depends on the KCIs that day. */
+export const RisksData = Schema.Struct({
+  as_of: IsoDate,
+  entities: Schema.Array(EntityRisksData)
+})
+export type RisksData = typeof RisksData.Type
