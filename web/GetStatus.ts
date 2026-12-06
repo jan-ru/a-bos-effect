@@ -14,6 +14,12 @@ export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable"
   message: Schema.String
 }) {}
 
+/** The server's 503 keeps its words; anything else is `Unreachable`. */
+export const toLoadError = (error: unknown): Unavailable | Unreachable =>
+  error instanceof Unavailable
+    ? error
+    : new Unreachable({ message: "the server could not be reached, or sent an answer this page cannot read" })
+
 export class GetStatus extends Query.Service<GetStatus>()("abos/GetStatus", {
   /** The snapshot's date; `null` is today in Amsterdam, as the server decides it. */
   args: { as_of: Schema.NullOr(IsoDate) },
@@ -25,12 +31,6 @@ export class GetStatus extends Query.Service<GetStatus>()("abos/GetStatus", {
   static readonly layer = this.toLayer(Effect.gen(function*() {
     const client = yield* HttpApiClient.make(AbosApi)
     return ({ as_of }) =>
-      client.status.snapshot({ query: as_of === null ? {} : { as_of } }).pipe(
-        Effect.mapError((error) =>
-          error instanceof Unavailable
-            ? error
-            : new Unreachable({ message: "the server could not be reached, or sent an answer this page cannot read" })
-        )
-      )
+      client.status.snapshot({ query: as_of === null ? {} : { as_of } }).pipe(Effect.mapError(toLoadError))
   }))
 }

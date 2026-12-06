@@ -209,9 +209,12 @@ layer(servedTest(false), { buildPerTest: true })("against a server without FT_DA
   served.effect("shows the server's reason, which crossed HTTP as a 503", () =>
     Effect.gen(function*() {
       const play = yield* HtmlPlay.make(Dashboard, {})
-      yield* eventually(play.expect(alert).toHaveText(
+      yield* eventually(play.expect(Locator.text(
         "The status could not be loaded: FT_DATA_DIR is not set: point it at the client-data root."
-      ))
+      )).toHaveAttributes({ role: "alert" }))
+      yield* eventually(play.expect(Locator.text(
+        "The risks could not be loaded: FT_DATA_DIR is not set: point it at the client-data root."
+      )).toHaveAttributes({ role: "alert" }))
     }))
 })
 
@@ -221,8 +224,12 @@ layer(servedTest(true), { buildPerTest: true })("against the server", (served) =
       const play = yield* HtmlPlay.make(Dashboard, {})
       yield* play.type(date, "2026-11-26")
       yield* eventually(play.expect(summary).toHaveText("✓ Every KCI is met and the evidence holds."))
+      yield* eventually(play.expect(Locator.text("The evidence supports every net rating (9 risks).")).toExist())
       yield* play.type(date, "2026-12-29")
       yield* eventually(play.expect(summary).toHaveText("✕ Needs attention: 1 KCI breached."))
       yield* eventually(play.expect(HtmlLocator.role("row", { name: /^2026 telco\.tax-filing-check\.lb/ })).toHaveText(/Missing/))
+      // The risk table, a child with its own query, follows the date.
+      yield* eventually(play.expect(Locator.text("6 of 9 net ratings are not supported by the evidence.")).toExist())
+      yield* eventually(play.expect(HtmlLocator.role("row", { name: /^telco\.tax-filing-late\.vpb/ })).toHaveText(/Not supported/))
     }))
 })
