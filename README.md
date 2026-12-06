@@ -13,7 +13,7 @@ the same answers.
 | Phase | What | Learns |
 |---|---|---|
 | 1. Effect core | register ✅, workdays ✅, store ✅, assessments ✅, resolutions ✅, status ✅, risks ✅, view ✅, CLI ✅ | Schema, tagged errors, services and Layers, `effect/sql` on SQLite, `effect/cli`, `@effect/vitest` |
-| 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), status dashboard ✅, risks (`GET /api/risks` and the risk table) ✅, then polish | `HttpApi`, Model/update/Commands, Schemas shared by client and server |
+| 2. Effect UI | API ✅ (`abos serve`, `GET /api/status`), status dashboard ✅, risks (`GET /api/risks` and the risk table) ✅, routing (`/`, `/risks`, the date in the URL) ✅ | `HttpApi`, Model/update/Commands, queries, `Route` and `Router`, Schemas shared by client and server |
 | 3. Alchemy | deploy to Cloudflare (Workers + D1) | infrastructure as Effects |
 
 Phase 3 uses **made-up data only**: client data never leaves `FT_DATA_DIR` (finance-tools ADR-088).
@@ -35,7 +35,7 @@ The PDF report (reportlab) is out of scope.
 | `src/StatusData.ts` | (none) | the snapshot's JSON and the risks' as `Schema`s: `View.asData` and `View.risksData` return them, the API sends them, the dashboard decodes them |
 | `src/Settings.ts` | `app_config` | `FT_DATA_DIR`, the register and today's date, shared by the CLI and the server |
 | `src/Api.ts`, `src/Server.ts` | (none) | an `HttpApi` with two read-only endpoints, `GET /api/status?as_of=` and `GET /api/risks?as_of=` (each risk's gross and net rating, and whether that day's KCIs support the net rating; Python shows these only in its PDF), and its Node server. A "no" is `200` with `ok: false`; settings that cannot be read are `503` with the message only |
-| `web/` | (none) | the dashboard: an `effect/ui` component (`Dashboard.ts`) whose `GetStatus` query calls the API through `HttpApiClient`, so the browser decodes with the server's `StatusData` Schema, and its child `RiskTable.ts`, which reads `GET /api/risks` for the same date. Built by Vite into `dist/web`, which `abos serve` serves at `/` |
+| `web/` | (none) | the dashboard, built with `effect/ui`: `App.ts` holds the route (`routes.ts`: `/` and `/risks`, the date as `?as_of=`), with the navigation and the date in its header; `StatusPage.ts` and `RisksPage.ts` each read their endpoint through a query and `HttpApiClient`, so the browser decodes with the server's Schemas. Built by Vite into `dist/web`, which `abos serve` serves at `/` and at any other page path |
 | `src/Cli.ts`, `src/bin.ts` | `abos/cli.py`, `errors`, `app_config.cli_boundary` | `effect/cli` commands; `main` is the one boundary and returns the exit code (ADR-077). Settings come from the `ConfigProvider`, the time from the `Clock`, output from the `Console`, so tests provide them instead of monkeypatching. `FT_DATA_DIR` is required; `ABOS_REGISTER` defaults to the fixture register |
 
 `fixtures/register.toml` is a copy of `a-bos/policies/register.toml` at finance-tools `ae0f65e`.
