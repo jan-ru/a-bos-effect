@@ -13,33 +13,27 @@ import { Html } from "effect/ui/html"
 import type { StatusAnswer } from "../src/Api.js"
 import type * as StatusData from "../src/StatusData.js"
 import { isIsoDate } from "../src/Workdays.js"
+import { Badge, type Look } from "./Badge.js"
 import { GetStatus } from "./GetStatus.js"
+import { RiskTable } from "./RiskTable.js"
 
 export const DashboardMessage = UiSchema.TaggedEnum({
   ChangedDate: { asOf: Schema.String },
   ChoseToday: {}
 })
 
-type Tone = "good" | "warning" | "serious" | "critical" | "neutral"
-
-const VERDICT: Record<StatusData.IndicatorData["verdict"], { tone: Tone; icon: string; label: string }> = {
+const VERDICT: Record<StatusData.IndicatorData["verdict"], Look> = {
   met: { tone: "good", icon: "✓", label: "Met" },
   breached: { tone: "critical", icon: "✕", label: "Breached" },
   incomplete: { tone: "warning", icon: "!", label: "Incomplete" }
 }
 
-const STATE: Record<StatusData.RunData["state"], { tone: Tone; icon: string; label: string }> = {
+const STATE: Record<StatusData.RunData["state"], Look> = {
   "on time": { tone: "good", icon: "✓", label: "On time" },
   late: { tone: "serious", icon: "◷", label: "Late" },
   missing: { tone: "critical", icon: "✕", label: "Missing" },
   "to be submitted": { tone: "neutral", icon: "…", label: "To be submitted" }
 }
-
-const Badge = <M>(h: Html.H<M>, look: { tone: Tone; icon: string; label: string }) =>
-  h.span.class("badge", `tone-${look.tone}`).children(
-    h.span.attr("aria-hidden", "true").children(look.icon),
-    ` ${look.label}`
-  )
 
 /** One line for the whole snapshot: the answer `ok` gives, in words. */
 const summary = (answer: StatusAnswer): string => {
@@ -156,6 +150,11 @@ export const DashboardNoDeps = Html.component({
               .children(summary(value)),
             ...value.data.entities.map((entity) => Entity(h, entity))
           )
+      }),
+      // The risks follow the same date. A failure there keeps the status shown.
+      RiskTable(h, {
+        props: { asOf: model.asOf },
+        fallback: () => h.p.attr("role", "alert").children("The risks could not be shown.")
       })
     )
   }
