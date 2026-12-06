@@ -8,12 +8,13 @@
  */
 import { Option } from "effect"
 import type * as Status from "./Status.js"
+import type * as StatusData from "./StatusData.js"
 import * as Store from "./Store.js"
 
 /** A JSON value, as the envelope's `data` holds it. */
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
 
-const runData = (s: Status.RunStatus): Json => ({
+const runData = (s: Status.RunStatus): StatusData.RunData => ({
   control: s.run.control,
   period: s.run.period,
   year: s.run.year,
@@ -24,7 +25,7 @@ const runData = (s: Status.RunStatus): Json => ({
   result: Option.getOrNull(s.result)
 })
 
-const breachData = (b: Status.Breach): Json => ({
+const breachData = (b: Status.Breach): StatusData.BreachData => ({
   control: b.control,
   period: b.period,
   state: b.state,
@@ -40,8 +41,11 @@ const breachData = (b: Status.Breach): Json => ({
   })
 })
 
-/** The envelope's `data`: per entity its years, runs, triggered controls, KCIs and evidence. */
-export const asData = (reports: ReadonlyArray<Status.EntityReport>, asOf: string): Json => ({
+/**
+ * The envelope's `data`: per entity its years, runs, triggered controls, KCIs
+ * and evidence. Typed by `StatusData`, the Schema the HTTP API sends.
+ */
+export const asData = (reports: ReadonlyArray<Status.EntityReport>, asOf: string): StatusData.StatusData => ({
   as_of: asOf,
   entities: reports.map((r) => ({
     entity: r.entity,

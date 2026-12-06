@@ -21,7 +21,7 @@
     // Effect generators end a branch with `return yield* error`, which the rule reads as an inconsistent return.
     "typescript/consistent-return": "off",
     // @effect/vitest's test blocks.
-    "vitest/no-standalone-expect": ["error", { "additionalTestBlockFunctions": ["it.effect", "it.effect.each", "it.effect.skipIf"] }]
+    "vitest/no-standalone-expect": ["error", { "additionalTestBlockFunctions": ["it.effect", "it.effect.each", "it.effect.skipIf", "it.live"] }]
   },
   "overrides": [
     {
