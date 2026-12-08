@@ -80,5 +80,10 @@ rewritten in place when the behaviour changes.
   `test/Worker.test.ts > the Worker's files > deploy only when started by hand`
 - `GET /api/*` reaches the Worker; every other path is the built dashboard, with `index.html` for a
   page path. `untested`
-- Cloudflare Access lets in only `ABOS_ALLOWED_EMAIL`, after a one-time code; without it set, the
-  policy allows an address no one receives mail at, so no one gets in. `untested`
+- Cloudflare Access lets in only `ABOS_ALLOWED_EMAIL`, after a one-time code. Without it set, or
+  with it blank, the policy allows only an address at a reserved `.example` domain, which no one
+  receives mail at, so no one gets in. `worker/Access.ts` holds the policy; the Worker deploys
+  with it. `test/Worker.test.ts > the Worker's Access policy > lets in only ABOS_ALLOWED_EMAIL`,
+  `test/Worker.test.ts > the Worker's Access policy > lets no one in without ABOS_ALLOWED_EMAIL, rather than everyone`,
+  `test/Worker.test.ts > the Worker's Access policy > lets no one in when ABOS_ALLOWED_EMAIL is blank`,
+  `test/Worker.test.ts > the Worker's Access policy > is the policy the Worker deploys with`
