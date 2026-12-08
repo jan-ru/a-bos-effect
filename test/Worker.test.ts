@@ -5,7 +5,7 @@
  */
 import { NodeServices } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, FileSystem, Layer, Path, Schema } from "effect"
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import { HttpRouter } from "effect/http"
 import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url"
 import { StatusAnswer } from "../src/Api.js"
 import * as Records from "../src/Records.js"
 import * as Store from "../src/Store.js"
+import { access, NOBODY } from "../worker/Access.js"
 import { LOCATION, register, routes, services } from "../worker/App.js"
 import { REGISTER_TOML } from "../worker/register.js"
 
@@ -109,4 +110,43 @@ describe("the Worker's API over the made-up seed", () => {
       const statusTwice = yield* status(yield* seeded(2), "/api/status?as_of=2026-12-06")
       expect(statusTwice.ok).toBe(true)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+})
+
+/** The Access policy the Worker deploys with, given its environment. */
+const policyWith = (env: Record<string, string>) =>
+  access.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))))
+
+/** Every address the policy lets in. */
+const allowedIn = (policy: Effect.Success<typeof access>) =>
+  policy.policies.flatMap((p) => (p.decision === "allow" ? p.include.map((i) => i.email) : []))
+
+describe("the Worker's Access policy", () => {
+  it.effect("lets in only ABOS_ALLOWED_EMAIL", () =>
+    Effect.gen(function*() {
+      const policy = yield* policyWith({ ABOS_ALLOWED_EMAIL: "owner@example.com" })
+      expect(allowedIn(policy)).toEqual(["owner@example.com"])
+    }))
+
+  it.effect("lets no one in without ABOS_ALLOWED_EMAIL, rather than everyone", () =>
+    Effect.gen(function*() {
+      const policy = yield* policyWith({})
+      expect(policy.policies).toHaveLength(1)
+      expect(allowedIn(policy)).toEqual([NOBODY])
+      // `.example` is reserved (RFC 2606): no one can register it, so no one receives that mail.
+      expect(NOBODY).toMatch(/@[^@]+\.example$/)
+    }))
+
+  it.effect("lets no one in when ABOS_ALLOWED_EMAIL is blank", () =>
+    Effect.gen(function*() {
+      expect(allowedIn(yield* policyWith({ ABOS_ALLOWED_EMAIL: "" }))).toEqual([NOBODY])
+      expect(allowedIn(yield* policyWith({ ABOS_ALLOWED_EMAIL: "  " }))).toEqual([NOBODY])
+    }))
+
+  it("is the policy the Worker deploys with", () => {
+    // Abos.ts needs Cloudflare to load, so its wiring is read, not run.
+    const worker = read("../worker/Abos.ts")
+    expect(worker).toContain(`import { access } from "./Access.js"`)
+    expect(worker).toMatch(/^\s*access: yield\* access$/m)
+    expect(worker).not.toContain("ABOS_ALLOWED_EMAIL")
+  })
 })
