@@ -61,7 +61,8 @@ rewritten in place when the behaviour changes.
   page (`/main.js`) stays `404`.
   `test/Server.test.ts > the dashboard's files > serves the page at / beside the API`,
   `test/Server.test.ts > the dashboard's files > serves the page at the dashboard's other paths, which the page routes`
-- The register is reread on every request, so an edited register shows on the next one. `untested`
+- The register is reread on every request: an edit shows on the next one, and a register removed
+  while serving answers `503`. `test/Server.test.ts > the register > is reread on every request, so an edit shows on the next one`
 
 ## The Worker
 
@@ -78,8 +79,13 @@ rewritten in place when the behaviour changes.
   `test/Worker.test.ts > the Worker's API over the made-up seed > serves the risks, and seeding twice changes nothing`
 - It is deployed only by hand: the deploy workflow's only trigger is `workflow_dispatch`.
   `test/Worker.test.ts > the Worker's files > deploy only when started by hand`
-- `GET /api/*` reaches the Worker; every other path is the built dashboard, with `index.html` for a
-  page path. `untested`
+- `GET /api/*` reaches the Worker, and every endpoint of the API is under `/api/`; every other path
+  is the built dashboard, from where `pnpm build` writes it, with `index.html` for a page path.
+  Cloudflare applies this routing, so the tests check the Worker's configuration, not a request.
+  `test/Worker.test.ts > the Worker's routing > sends /api/* to the Worker and every other path to the dashboard, a page path to index.html`,
+  `test/Worker.test.ts > the Worker's routing > serves the dashboard from where pnpm build writes it`,
+  `test/Worker.test.ts > the Worker's routing > has every endpoint of the API under /api/, so each reaches the Worker`,
+  `test/Worker.test.ts > the Worker's routing > is the routing the Worker deploys with`
 - Cloudflare Access lets in only `ABOS_ALLOWED_EMAIL`, after a one-time code. Without it set, or
   with it blank, the policy allows only an address at a reserved `.example` domain, which no one
   receives mail at, so no one gets in. `worker/Access.ts` holds the policy; the Worker deploys

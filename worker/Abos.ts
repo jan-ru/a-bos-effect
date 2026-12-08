@@ -11,7 +11,7 @@ import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import { Effect, Layer, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import { access } from "./Access.js"
-import { register, routes, services } from "./App.js"
+import { assets, register, routes, services } from "./App.js"
 
 /** Every entity's records: `Records.SCHEMA`, then the made-up seed. */
 export const Database = Cloudflare.D1.Database("Records", {
@@ -19,21 +19,14 @@ export const Database = Cloudflare.D1.Database("Records", {
   importFiles: ["./worker/seed.sql"]
 })
 
-/**
- * `GET /api/*` reaches the Worker; every other path is the built dashboard
- * (`pnpm build` writes it to `dist/web`), and a page path such as `/risks`
- * gets its `index.html`, as `abos serve` does.
- */
+/** The Worker: `App.ts` says what it serves and how a request is split, `Access.ts` who may open it. */
 export default class Abos extends Cloudflare.Worker<Abos>()(
   "Abos",
   Effect.gen(function*() {
     return {
       main: import.meta.url,
-      assets: {
-        directory: "./dist/web",
-        notFoundHandling: "single-page-application" as const,
-        runWorkerFirst: ["/api/*"]
-      },
+      // `/api/*` to the Worker, every other path to the dashboard: `App.ts`.
+      assets,
       // Who may open it: `Access.ts`.
       access: yield* access
     }
