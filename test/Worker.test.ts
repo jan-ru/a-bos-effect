@@ -14,7 +14,7 @@ import { StatusAnswer } from "../src/Api.js"
 import * as Records from "../src/Records.js"
 import * as Store from "../src/Store.js"
 import { access, NOBODY } from "../worker/Access.js"
-import { LOCATION, register, routes, services } from "../worker/App.js"
+import { assets, LOCATION, register, routes, services } from "../worker/App.js"
 import { REGISTER_TOML } from "../worker/register.js"
 
 const read = (relative: string) =>
@@ -148,5 +148,32 @@ describe("the Worker's Access policy", () => {
     expect(worker).toContain(`import { access } from "./Access.js"`)
     expect(worker).toMatch(/^\s*access: yield\* access$/m)
     expect(worker).not.toContain("ABOS_ALLOWED_EMAIL")
+  })
+})
+
+describe("the Worker's routing", () => {
+  it("sends /api/* to the Worker and every other path to the dashboard, a page path to index.html", () => {
+    expect(assets.runWorkerFirst).toEqual(["/api/*"])
+    expect(assets.notFoundHandling).toBe("single-page-application")
+  })
+
+  it("serves the dashboard from where pnpm build writes it", () => {
+    // web/vite.config.ts: root web/, outDir ../dist/web.
+    expect(read("../web/vite.config.ts")).toContain(`outDir: "../dist/web"`)
+    expect(assets.directory).toBe("./dist/web")
+  })
+
+  it("has every endpoint of the API under /api/, so each reaches the Worker", () => {
+    const paths = [...read("../src/Api.ts").matchAll(/HttpApiEndpoint\.\w+\(\s*"[^"]*",\s*"([^"]+)"/g)].map((m) => m[1])
+    expect(paths.length).toBeGreaterThan(0)
+    expect(paths.filter((p) => !p!.startsWith("/api/"))).toEqual([])
+  })
+
+  it("is the routing the Worker deploys with", () => {
+    // Abos.ts needs Cloudflare to load, so its wiring is read, not run.
+    const worker = read("../worker/Abos.ts")
+    expect(worker).toMatch(/^import \{ assets, [^}]*\} from "\.\/App\.js"$/m)
+    expect(worker).toMatch(/^\s*assets,$/m)
+    expect(worker).not.toContain("runWorkerFirst")
   })
 })

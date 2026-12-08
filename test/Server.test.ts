@@ -15,6 +15,7 @@ import { request } from "node:http"
 import { AbosApi } from "../src/Api.js"
 import * as Resolutions from "../src/Resolutions.js"
 import * as Server from "../src/Server.js"
+import * as Settings from "../src/Settings.js"
 import { abos, failingFileSystem } from "./cli.js"
 
 /** A fresh, empty data root, removed when the scope closes. */
@@ -347,6 +348,35 @@ describe("the dashboard's files", () => {
       const response = yield* withHost("/", "rebound.example").pipe(Effect.provide(app))
       expect(response.status).toBe(403)
       expect(response.body).not.toContain("dashboard")
+    })))
+})
+
+describe("the register", () => {
+  /** The statement `GET /api/risks` gives for the first risk. */
+  const firstStatement = Effect.map(riskRatings("2026-11-26"), (answer) => answer.entities[0]?.risks[0]?.statement)
+
+  it.effect("is reread on every request, so an edit shows on the next one", () =>
+    node(Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* dataRoot
+      const file = path.join(root, "register.toml")
+      const original = yield* fs.readFileString(Settings.DEFAULT_REGISTER)
+      const before = "A monthly wage tax (LB) return is filed late or not at all."
+      expect(original).toContain(before)
+      yield* fs.writeFileString(file, original)
+
+      const [first, second, gone] = yield* Effect.gen(function*() {
+        const read1 = yield* firstStatement
+        yield* fs.writeFileString(file, original.replace(before, "Edited while serving."))
+        const read2 = yield* firstStatement
+        yield* fs.remove(file)
+        return [read1, read2, yield* raw("/api/risks?as_of=2026-11-26")] as const
+      }).pipe(Effect.provide(served({ FT_DATA_DIR: root, ABOS_REGISTER: file })))
+
+      expect(first).toBe(before)
+      expect(second).toBe("Edited while serving.")
+      expect(gone.status).toBe(503)
     })))
 })
 
