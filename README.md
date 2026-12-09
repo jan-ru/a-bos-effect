@@ -47,7 +47,7 @@ The PDF report (reportlab) is out of scope.
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm check         # tsc --noEmit, oxlint, then vitest
+pnpm check         # tsc --noEmit with Effect's diagnostics, oxlint, then vitest
 pnpm lint          # oxlint, type-aware (.oxlintrc.json)
 pnpm test          # tests only
 pnpm audit         # known vulnerabilities in the locked dependencies
@@ -72,6 +72,15 @@ The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
 CI audits the dependencies (moderate and above fail the build), then runs `pnpm check`. The linter
 is [oxlint](https://oxc.rs): its type-aware rules run on `oxlint-tsgolint`, which is built on the
 TypeScript 7 compiler this repo uses; typescript-eslint supports TypeScript only up to 6.0.
+
+The [Effect language service](https://github.com/Effect-TS/language-service) adds Effect's own
+diagnostics (a floating Effect, a missing service, layers provided in the wrong order) to the type
+check. On TypeScript 7 it is [`@effect/tsgo`](https://github.com/Effect-TS/tsgo), configured as the
+`@effect/language-service` plugin in `tsconfig.json`: `pnpm typecheck` runs `effect-tsgo tsc`, so a
+warning or error fails CI, and suggestions are only printed. `unstableApiUsage` and
+`experimentalApiUsage` are off, because Effect 4 marks most of the modules this repo uses as
+unstable. Nothing in `node_modules` is patched; for the diagnostics in an editor, point its
+TypeScript language server at `pnpm exec effect-tsgo tsc --lsp --stdio` instead of plain `tsgo`.
 
 Versions are pinned exactly (`effect` 4.2.0): Effect UI ships inside it as `effect/ui`, marked
 unstable, and Alchemy v2 is in beta, so upgrades are deliberate.

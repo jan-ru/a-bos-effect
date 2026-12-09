@@ -67,6 +67,8 @@ export const abos = (argv: ReadonlyArray<string>, setup: Setup = {}) =>
     const { console, read } = capture()
     const code = yield* Cli.main(argv).pipe(
       Effect.provideService(Console.Console, console),
+      // The test's FileSystem must shadow Node's, so the layers are provided one by one.
+      // @effect-diagnostics-next-line multipleEffectProvide:off
       Effect.provide(setup.fileSystem ?? Layer.empty),
       Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(setup.env ?? {}))),
       Effect.provide(NodeServices.layer)
