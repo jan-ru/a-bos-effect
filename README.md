@@ -4,9 +4,11 @@ A learning port of [`finance-tools/a-bos`](https://github.com/jan-ru/finance-too
 to TypeScript with [Effect](https://effect.website), then [Effect UI](https://ui.effect.website) ([GitHub](https://github.com/Effect-TS/ui)) and
 [Alchemy](https://alchemy.run).
 
-**The Python a-bos stays the real one.** This repo exists to learn the stack. The Python tests
-are the spec: each module here ports one Python module and its tests, and passes when it gives
-the same answers.
+**The Python a-bos stays the real one.** This repo exists to learn the stack. For what is ported,
+the Python tests are the spec: each module here ports one Python module and its tests, and passes
+when it gives the same answers. What has no Python original (the API, `abos serve` and the Worker)
+is specified in [`spec/`](spec/README.md), each statement citing the tests that prove it;
+`test/SpecCitations.test.ts` checks those citations in `pnpm test`.
 
 ## Roadmap
 
@@ -53,7 +55,8 @@ pnpm test          # tests only
 pnpm audit         # known vulnerabilities in the locked dependencies
 pnpm build         # compile src/ to dist/, and the dashboard to dist/web
 pnpm dev:web       # the dashboard with reloading; /api goes to an abos serve on 8787
-pnpm dev:worker    # build, then the Worker and its D1 database on http://localhost:1337/ (alchemy dev)
+pnpm dev:worker    # build, then alchemy dev: the Worker and its D1 database, at the URL it prints
+                   # (Alchemy's default for a Worker is http://localhost:1337/)
 
 FT_DATA_DIR=/path/to/data pnpm abos controls status --format json
 FT_DATA_DIR=/path/to/data pnpm abos serve      # the dashboard at http://127.0.0.1:8787/
@@ -69,9 +72,10 @@ rebinding) gets `403`. The API is read-only; recording stays with the CLI.
 
 The package manager is pnpm, pinned in `package.json`'s `packageManager` field.
 
-CI audits the dependencies (moderate and above fail the build), then runs `pnpm check`. The linter
-is [oxlint](https://oxc.rs): its type-aware rules run on `oxlint-tsgolint`, which is built on the
-TypeScript 7 compiler this repo uses; typescript-eslint supports TypeScript only up to 6.0.
+CI audits the dependencies (moderate and above fail the build), then runs `pnpm check` and
+`pnpm build`. The linter is [oxlint](https://oxc.rs): its type-aware rules run on
+`oxlint-tsgolint`, which is built on the TypeScript 7 compiler this repo uses; typescript-eslint
+supports TypeScript only up to 6.0.
 
 The [Effect language service](https://github.com/Effect-TS/language-service) adds Effect's own
 diagnostics (a floating Effect, a missing service, layers provided in the wrong order) to the type
