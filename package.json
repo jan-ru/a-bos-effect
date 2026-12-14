@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=22.16"
+    "node": "^24"
   },
   "bin": {
     "abos": "dist/bin.js"
@@ -35,7 +35,7 @@
     "@effect/tsgo": "0.74.2",
     "@effect/ui-devtools": "4.2.0",
     "@effect/vitest": "4.2.0",
-    "@types/node": "^22.20.7",
+    "@types/node": "^24.19.5",
     "alchemy": "2.0.0-beta.88",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
