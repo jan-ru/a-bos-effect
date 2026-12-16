@@ -1,0 +1,41 @@
+# a-bos-effect's features (jan-ru/control-tower ADR-0016). Every tracked file is owned by at least one feature or
+# matched by `ignore`; CI checks it with control-tower's released action (its ADR-0038). A spec's statements cite
+# Vitest tests as `path/to/x.test.ts::describe title::test title`. A feature marked `first_cut` (control-tower
+# ADR-0024) owns a whole tree and is specced only as parts are split out; the modules ported from the Python a-bos
+# have its tests as their spec (README.md).
+# Check locally: python3 ../control-tower/scripts/features.py --root .
+
+# Not code: documentation and the rendered process diagrams.
+ignore = ["**/*.md", "LICENSE.md", ".gitignore", ".gitattributes", "processes/*.png"]
+
+[[feature]]
+id = "api"
+name = "The HTTP API, abos serve and the Worker"
+spec = "spec/api.md"
+code = ["src/Api.ts", "src/Handlers.ts", "src/Server.ts", "worker/**", "scripts/worker-register.mjs",
+        "test/Server.test.ts", "test/Worker.test.ts", "test/CliServe.test.ts"]
+
+[[feature]]
+id = "abos"
+name = "The a-bos port: register, controls, risks, status and the abos command line"
+first_cut = true
+code = ["src/**", "test/**", "fixtures/**", "processes/*.bpmn"]
+
+[[feature]]
+id = "web"
+name = "The web front end"
+first_cut = true
+code = ["web/**"]
+
+[[feature]]
+id = "deploy"
+name = "Deploying to Cloudflare Workers and D1 with Alchemy"
+first_cut = true
+code = ["alchemy.run.ts", ".github/workflows/deploy.yml"]
+
+[[feature]]
+id = "tooling"
+name = "Build, type check, lint, tests and CI"
+first_cut = true
+code = ["features.toml", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.build.json",
+        "vitest.config.ts", ".oxlintrc.json", ".nvmrc", ".mcp.json", ".github/workflows/ci.yml", ".github/dependabot.yml"]
