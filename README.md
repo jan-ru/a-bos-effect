@@ -8,7 +8,8 @@ to TypeScript with [Effect](https://effect.website), then [Effect UI](https://ui
 the Python tests are the spec: each module here ports one Python module and its tests, and passes
 when it gives the same answers. What has no Python original (the API, `abos serve` and the Worker)
 is specified in [`spec/`](spec/README.md), each statement citing the tests that prove it;
-`test/SpecCitations.test.ts` checks those citations in `pnpm test`.
+jan-ru/control-tower's feature registry check checks those citations in CI, and that every file
+belongs to a feature in [`features.toml`](features.toml).
 
 ## Roadmap
 

@@ -1,0 +1,9 @@
+# Proposes each new release of the actions .github/workflows/ uses, among them jan-ru/control-tower's feature registry
+# check (its ADR-0038), as a pull request that runs the new version before it is merged.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
