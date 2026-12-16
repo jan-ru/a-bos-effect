@@ -59,7 +59,7 @@ const navigate = (href: string) =>
 
 /** The URL's date, as the root's Model holds the route. */
 const asOfIn = (model: { readonly route: AppRoute } | undefined) =>
-  model === undefined || model.route._tag === "NotFound" ? undefined : model.route.search.as_of
+  model === undefined || !("as_of" in model.route.search) ? undefined : model.route.search.as_of
 
 describe("App", () => {
   it.effect("opens the page and the date the URL names", () =>
@@ -107,6 +107,23 @@ describe("App", () => {
       yield* play.type(date, "")
       assert.strictEqual(asOfIn(play.root.model()), "2026-11-26")
     }).pipe(Effect.provide(appAt("/?as_of=2026-02-30"))))
+
+  it.effect("opens the documents from the navigation, without a date, and keeps the search", () =>
+    Effect.gen(function*() {
+      const play = yield* HtmlPlay.make(App, Router.props(AppRoute))
+      yield* play.expect(link("Documents")).toHaveAttributes({ href: "/documents" })
+      yield* navigate("/documents")
+      yield* play.expect(HtmlLocator.role("heading", { name: "Documents", level: 1 })).toExist()
+      yield* play.expect(link("Documents")).toHaveAttributes({ "aria-current": "page" })
+      yield* play.expect(date).toBeAbsent()
+      yield* play.type(HtmlLocator.label("Search documents"), "vat")
+      yield* play.expect(link("VAT return procedure")).toHaveAttributes({ href: "/documents/procedure-vat-return" })
+      yield* navigate("/documents/procedure-vat-return")
+      yield* play.expect(HtmlLocator.role("heading", { name: "VAT return procedure", level: 1 })).toExist()
+      yield* play.expect(HtmlLocator.label("Search documents")).toHaveValue("vat")
+      yield* play.expect(link("Documents")).toHaveAttributes({ "aria-current": "page" })
+      assert.strictEqual(play.root.head().title, "VAT return procedure · a-bos")
+    }).pipe(Effect.provide(appAt("/?as_of=2026-11-26"))))
 
   it.effect("says a page is not found, with a way back", () =>
     Effect.gen(function*() {
