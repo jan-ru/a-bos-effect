@@ -32,6 +32,8 @@ describe("DocumentsPage", () => {
         .expect(Locator.text("Tax specialist")).toExist()
         .expect(Locator.text("2027-04-30")).toExist()
         .expect(Locator.text("Export the VAT ledger for the quarter.")).toExist()
+        .expect(HtmlLocator.role("note")).toHaveText(/^Sample document: made-up content/)
+        .expect(Locator.text("Procedure · Sample")).toExist()
     }))
 
   it.effect("renders tables and links in a document", () =>

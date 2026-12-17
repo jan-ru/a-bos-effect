@@ -11,15 +11,30 @@ import { Schema } from "effect"
 import { Head, UiSchema } from "effect/ui"
 import { Html, Markdown } from "effect/ui/html"
 import { type Doc, search } from "./Documents.js"
-import type { DocumentType } from "./Frontmatter.js"
+import type { LibraryType } from "./Frontmatter.js"
 import { LIBRARY } from "./library.js"
 import { AppRoute } from "./routes.js"
 
-const TYPE_LABEL: Record<DocumentType, string> = {
+const TYPE_LABEL: Record<LibraryType, string> = {
   mission: "Mission",
   vision: "Vision",
   policy: "Policy",
-  procedure: "Procedure"
+  procedure: "Procedure",
+  process: "Process",
+  adr: "ADR",
+  reference: "Reference"
+}
+
+/** The details a document has, as `[label, value]`: external ones have fewer. */
+const details = (doc: Doc): ReadonlyArray<readonly [string, string]> => {
+  const rows: ReadonlyArray<readonly [string, string | undefined]> = [
+    ["Type", TYPE_LABEL[doc.meta.type]],
+    ["Owner", doc.meta.owner],
+    ["Version", doc.meta.version],
+    ["Review by", doc.meta.review_date],
+    ["Source", doc.meta.source]
+  ]
+  return rows.flatMap(([label, value]) => (value === undefined ? [] : [[label, value] as const]))
 }
 
 export const DocumentsMessage = UiSchema.TaggedEnum({
@@ -29,12 +44,12 @@ export const DocumentsMessage = UiSchema.TaggedEnum({
 const Reader = <M>(h: Html.H<M>, doc: Doc) =>
   h.article.attr("aria-labelledby", "document-heading").children(
     h.h1.attr("id", "document-heading").children(doc.meta.title),
-    h.dl.class("meta").children(
-      h.dt("Type"), h.dd(TYPE_LABEL[doc.meta.type]),
-      h.dt("Owner"), h.dd(doc.meta.owner),
-      h.dt("Version"), h.dd(doc.meta.version),
-      h.dt("Review by"), h.dd(doc.meta.review_date)
-    ),
+    doc.sample
+      ? h.p.attr("role", "note").class("sample-note").children(
+        "Sample document: made-up content to show the reader, not a real policy or procedure."
+      )
+      : null,
+    h.dl.class("meta").children(details(doc).flatMap(([label, value]) => [h.dt(label), h.dd(value)])),
     Markdown.view(h, doc.body).class("prose")
   )
 
@@ -74,7 +89,9 @@ export const DocumentsPage = Html.component({
             h.a.attr("href", AppRoute.Document.href({ params: { slug: doc.slug } }))
               .attr("aria-current", doc.slug === slug ? "page" : undefined)
               .children(doc.meta.title),
-            h.span.class("doc-type").children(TYPE_LABEL[doc.meta.type])
+            h.span.class("doc-type").children(
+              doc.sample ? `${TYPE_LABEL[doc.meta.type]} · Sample` : TYPE_LABEL[doc.meta.type]
+            )
           )
         ))
       ),

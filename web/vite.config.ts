@@ -1,6 +1,7 @@
 import { DevToolsVite } from "@effect/ui-devtools/node"
 import * as MarkdownVite from "effect/ui/html/MarkdownVite"
 import { defineConfig } from "vite"
+import { externalDocuments } from "./ExternalDocumentsVite.js"
 import { Frontmatter } from "./Frontmatter.js"
 
 /**
@@ -16,10 +17,18 @@ import { Frontmatter } from "./Frontmatter.js"
  *
  * The Markdown plugin compiles `documents/*.md` for the reader, checking each
  * document's front-matter against `Frontmatter`; `vitest.config.ts` uses it too.
+ *
+ * `ABOS_DOCS_DIR`, when set, names a folder outside the repository (such as
+ * a finance-tools checkout's `a-bos/`) whose `.md` files the reader also
+ * lists, without copying them here: see `ExternalDocumentsVite.ts`.
  */
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [DevToolsVite.plugin(), MarkdownVite.markdown({ frontmatter: Frontmatter })],
+  plugins: [
+    DevToolsVite.plugin(),
+    MarkdownVite.markdown({ frontmatter: Frontmatter }),
+    externalDocuments({ dir: process.env["ABOS_DOCS_DIR"] })
+  ],
   build: { outDir: "../dist/web", emptyOutDir: true },
   server: { proxy: { "/api": { target: "http://127.0.0.1:8787", changeOrigin: true } } }
 })

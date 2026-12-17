@@ -6,18 +6,35 @@
  * browser; `fromModules` decodes them, and `search` filters them.
  *
  * The documents are made-up samples: no client data goes in `documents/`.
+ * `fromExternal` adds documents from a folder outside the repository
+ * (`ExternalDocuments.ts`), which have a title, a type and a source path but
+ * no owner, version or review date.
  */
 import { Schema } from "effect"
 import { Markdown } from "effect/ui/html"
-import { DOCUMENT_TYPES, Frontmatter } from "./Frontmatter.js"
+import { type ExternalModule, slugOf as externalSlugOf, typeOf } from "./ExternalDocuments.js"
+import { Frontmatter, LIBRARY_TYPES, type LibraryType } from "./Frontmatter.js"
+
+/** What the reader knows about a document: its front-matter, or less. */
+export interface DocMeta {
+  readonly title: string
+  readonly type: LibraryType
+  readonly owner?: string
+  readonly version?: string
+  readonly review_date?: string
+  /** For an external document, its path in the external folder. */
+  readonly source?: string
+}
 
 export interface Doc {
   /** The file name without `.md`: the document's address, `/documents/<slug>`. */
   readonly slug: string
-  readonly meta: Frontmatter
+  readonly meta: DocMeta
   readonly body: Markdown.Document
   /** The body's words, lower-cased, for search. */
   readonly text: string
+  /** A made-up sample from `documents/`, which the reader marks as such. */
+  readonly sample: boolean
 }
 
 /** What the Markdown plugin compiles a `.md` file to. */
@@ -39,7 +56,10 @@ const textOf = (node: unknown): Array<string> => {
 
 const slugOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/, "")
 
-const typeRank = (doc: Doc): number => DOCUMENT_TYPES.indexOf(doc.meta.type)
+const typeRank = (doc: Doc): number => LIBRARY_TYPES.indexOf(doc.meta.type)
+
+const sorted = (docs: ReadonlyArray<Doc>): ReadonlyArray<Doc> =>
+  docs.toSorted((a, b) => typeRank(a) - typeRank(b) || a.meta.title.localeCompare(b.meta.title))
 
 /**
  * The documents from their compiled modules, keyed by path as
@@ -48,17 +68,41 @@ const typeRank = (doc: Doc): number => DOCUMENT_TYPES.indexOf(doc.meta.type)
  * which the build has already checked.
  */
 export const fromModules = (modules: Readonly<Record<string, CompiledModule>>): ReadonlyArray<Doc> =>
-  Object.entries(modules)
+  sorted(Object.entries(modules)
     .map(([path, module]): Doc => {
       const meta = decodeFrontmatter(module.frontmatter)
       return {
         slug: slugOf(path),
         meta,
         body: Markdown.decodeDocument(module.default),
-        text: [meta.title, ...textOf(module.default)].join(" ").toLowerCase()
+        text: [meta.title, ...textOf(module.default)].join(" ").toLowerCase(),
+        sample: true
       }
-    })
-    .toSorted((a, b) => typeRank(a) - typeRank(b) || a.meta.title.localeCompare(b.meta.title))
+    }))
+
+/** The documents from an external folder, keyed by path in that folder, sorted as `fromModules` sorts. */
+export const fromExternal = (modules: Readonly<Record<string, ExternalModule>>): ReadonlyArray<Doc> =>
+  sorted(Object.entries(modules).map(([path, module]): Doc => ({
+    slug: externalSlugOf(path),
+    meta: { title: module.title, type: typeOf(path), source: path },
+    body: Markdown.decodeDocument(module.document),
+    text: [module.title, ...textOf(module.document)].join(" ").toLowerCase(),
+    sample: false
+  })))
+
+/**
+ * Both sets of documents as one library, sorted. Throws when two share a
+ * slug, since only one of them could be opened.
+ */
+export const combine = (...sets: ReadonlyArray<ReadonlyArray<Doc>>): ReadonlyArray<Doc> => {
+  const all = sets.flat()
+  const seen = new Set<string>()
+  for (const doc of all) {
+    if (seen.has(doc.slug)) throw new Error(`Two documents have the slug "${doc.slug}"`)
+    seen.add(doc.slug)
+  }
+  return sorted(all)
+}
 
 /**
  * The documents that hold every word of `query`, in any case, in their title,
@@ -68,7 +112,7 @@ export const search = (docs: ReadonlyArray<Doc>, query: string): ReadonlyArray<D
   const words = query.toLowerCase().split(/\s+/).filter((word) => word.length > 0)
   if (words.length === 0) return docs
   return docs.filter((doc) => {
-    const haystack = `${doc.text} ${doc.meta.type} ${doc.meta.owner.toLowerCase()}`
+    const haystack = `${doc.text} ${doc.meta.type} ${doc.meta.owner?.toLowerCase() ?? ""}`
     return words.every((word) => haystack.includes(word))
   })
 }
