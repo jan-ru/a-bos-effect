@@ -38,4 +38,4 @@ id = "tooling"
 name = "Build, type check, lint, tests and CI"
 first_cut = true
 code = ["features.toml", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.build.json",
-        "vitest.config.ts", ".oxlintrc.json", ".nvmrc", ".mcp.json", ".github/workflows/ci.yml", ".github/dependabot.yml"]
+        "vitest.config.ts", ".oxlintrc.json", "knip.jsonc", ".nvmrc", ".mcp.json", ".github/workflows/ci.yml", ".github/dependabot.yml"]
