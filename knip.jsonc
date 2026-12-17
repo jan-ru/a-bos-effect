@@ -1,0 +1,12 @@
+{
+  // `pnpm deps`, part of `pnpm check` (so CI and deploys run it): a declared dependency nothing uses, or a used
+  // one that is not declared, fails it (#36). Only dependencies are checked (--dependencies); unused files and
+  // exports are not this check's concern. Every entry and exception below says why.
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Files that start a program but that knip does not find on its own: alchemy.run.ts is Alchemy's stack (run by
+  // `alchemy dev` and the deploy), which reaches worker/; src/bin.ts is the source of the `abos` command, which
+  // package.json's bin names only as the built dist/bin.js.
+  "entry": ["alchemy.run.ts", "src/bin.ts"],
+  // The plugin name in tsconfig.json: @effect/tsgo implements it, so there is no package of that name to install.
+  "ignoreDependencies": ["@effect/language-service"]
+}

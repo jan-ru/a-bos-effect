@@ -19,8 +19,9 @@
     "worker:register": "node scripts/worker-register.mjs",
     "typecheck": "effect-tsgo tsc --noEmit && effect-tsgo tsc --noEmit -p web",
     "lint": "oxlint --type-aware --deny-warnings",
+    "deps": "knip --dependencies --no-progress",
     "test": "vitest run",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm deps && pnpm test"
   },
   "packageManager": "pnpm@12.26.0",
   "dependencies": {
@@ -31,12 +32,12 @@
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
-    "@effect/sql-d1": "4.2.0",
     "@effect/tsgo": "0.74.2",
     "@effect/ui-devtools": "4.2.0",
     "@effect/vitest": "4.2.0",
     "@types/node": "^24.19.5",
     "alchemy": "2.0.0-beta.88",
+    "knip": "6.56.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "typescript": "^7.0.2",
