@@ -14,7 +14,7 @@ export type DocumentType = (typeof DOCUMENT_TYPES)[number]
  * Every kind the reader lists, in order: the front-matter kinds, then the
  * kinds only documents from an external folder (`ExternalDocuments.ts`) have.
  */
-export const LIBRARY_TYPES = [...DOCUMENT_TYPES, "process", "adr", "reference"] as const
+export const LIBRARY_TYPES = [...DOCUMENT_TYPES, "process", "adr", "reference", "repository"] as const
 export type LibraryType = (typeof LIBRARY_TYPES)[number]
 
 const isRealDate = (date: string): boolean => {

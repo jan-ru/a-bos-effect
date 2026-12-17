@@ -22,7 +22,8 @@ const TYPE_LABEL: Record<LibraryType, string> = {
   procedure: "Procedure",
   process: "Process",
   adr: "ADR",
-  reference: "Reference"
+  reference: "Reference",
+  repository: "Repository"
 }
 
 /** The details a document has, as `[label, value]`: external ones have fewer. */

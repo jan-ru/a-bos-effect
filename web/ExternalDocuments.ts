@@ -27,15 +27,21 @@ const FOLDER_TYPE: Readonly<Record<string, LibraryType>> = {
   procedures: "procedure"
 }
 
+/** Repository housekeeping, wherever it sits. */
+const HOUSEKEEPING = new Set(["security", "contributing", "changelog", "license", "code_of_conduct"])
+
 /**
  * A file's type from its path relative to the folder: `mission.md` and
- * `vision.md` are what they say; otherwise the nearest folder named in
- * `FOLDER_TYPE` decides (`docs/adr/…` is an ADR); anything else is reference.
+ * `vision.md` are what they say; housekeeping (`SECURITY.md`, `CHANGELOG.md`
+ * and the like, and the folder's own `README.md`) is repository; otherwise
+ * the nearest folder named in `FOLDER_TYPE` decides (`docs/adr/…` is an
+ * ADR, `docs/adr/README.md` too); anything else is reference.
  */
 export const typeOf = (path: string): LibraryType => {
   const parts = path.toLowerCase().split("/")
   const name = parts.at(-1)!.replace(/\.md$/, "")
   if (name === "mission" || name === "vision") return name
+  if (HOUSEKEEPING.has(name) || (name === "readme" && parts.length === 1)) return "repository"
   return parts.slice(0, -1).toReversed().map((dir) => FOLDER_TYPE[dir]).find((type) => type !== undefined) ??
     "reference"
 }

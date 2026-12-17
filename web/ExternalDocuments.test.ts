@@ -27,6 +27,14 @@ describe("typeOf", () => {
     expect(typeOf("adr/processes/x.md")).toBe("process")
   })
 
+  it("calls housekeeping and the folder's own README repository", () => {
+    expect(typeOf("README.md")).toBe("repository")
+    expect(typeOf("SECURITY.md")).toBe("repository")
+    expect(typeOf("docs/CHANGELOG.md")).toBe("repository")
+    expect(typeOf("docs/adr/README.md")).toBe("adr")
+    expect(typeOf("github-config/README.md")).toBe("reference")
+  })
+
   it("calls anything else reference", () => {
     expect(typeOf("docs/events/glossary.md")).toBe("reference")
     expect(typeOf("docs/observability.md")).toBe("reference")
