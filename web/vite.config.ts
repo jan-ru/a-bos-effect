@@ -24,13 +24,13 @@ import { Frontmatter } from "./Frontmatter.js"
  * (less `ABOS_REPOS_EXCLUDE`, comma-separated names); and every `.md` file
  * in the folders `ABOS_DOCS_DIR` names, split by `:` (`;` on Windows).
  */
-export default defineConfig(async () => ({
+export default defineConfig({
   root: import.meta.dirname,
   plugins: [
     DevToolsVite.plugin(),
     MarkdownVite.markdown({ frontmatter: Frontmatter }),
-    externalDocuments(await foldersFromEnv(process.env))
+    externalDocuments(foldersFromEnv(process.env))
   ],
   build: { outDir: "../dist/web", emptyOutDir: true },
   server: { proxy: { "/api": { target: "http://127.0.0.1:8787", changeOrigin: true } } }
-}))
+})

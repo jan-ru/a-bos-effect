@@ -46,8 +46,13 @@ export const typeOf = (path: string): LibraryType => {
     "reference"
 }
 
-/** `docs/adr/ADR-0001-X.md` becomes `docs-adr-adr-0001-x`: one URL segment. */
-export const slugOf = (path: string): string => path.toLowerCase().replace(/\.md$/, "").replaceAll("/", "-")
+/**
+ * `docs/adr/ADR-0001-X.md` becomes `docs-adr-adr-0001-x`: one URL segment,
+ * every character outside `a-z`, `0-9`, `.`, `_` and `-` a `-`, so a space,
+ * `#`, `?` or `%` in a file name cannot break the link.
+ */
+export const slugOf = (path: string): string =>
+  path.toLowerCase().replace(/\.md$/, "").replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "")
 
 const inlineText = (inlines: ReadonlyArray<Markdown.Inline>): string =>
   inlines.map((inline) =>

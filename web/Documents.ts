@@ -97,17 +97,25 @@ export const fromExternal = (label: string, modules: Readonly<Record<string, Ext
   })))
 
 /**
- * Both sets of documents as one library, sorted. Throws when two share a
- * slug, since only one of them could be opened.
+ * Both sets of documents as one library, sorted. A slug already taken (two
+ * paths can map to one) gets `-2`, `-3`, … in the order the sets come, so
+ * every document opens and the samples keep theirs.
  */
 export const combine = (...sets: ReadonlyArray<ReadonlyArray<Doc>>): ReadonlyArray<Doc> => {
-  const all = sets.flat()
-  const seen = new Set<string>()
-  for (const doc of all) {
-    if (seen.has(doc.slug)) throw new Error(`Two documents have the slug "${doc.slug}"`)
-    seen.add(doc.slug)
+  const taken = new Set<string>()
+  const unique = (slug: string): string => {
+    let candidate = slug
+    for (let n = 2; taken.has(candidate); n++) candidate = `${slug}-${n}`
+    taken.add(candidate)
+    return candidate
   }
-  return sorted(all)
+  return sorted(sets.flat().map((doc): Doc => ({
+    slug: unique(doc.slug),
+    meta: doc.meta,
+    body: doc.body,
+    text: doc.text,
+    sample: doc.sample
+  })))
 }
 
 /**

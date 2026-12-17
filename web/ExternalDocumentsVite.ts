@@ -8,20 +8,19 @@
  * and a repository checkout under `ABOS_REPOS_ROOT` (`reposUnder`), read for
  * its own documents only (`scope: "docs"`): the `.md` files at its root and
  * under any folder called `docs`. Either way dot folders (`.git`, `.kiro`),
- * `node_modules`, symlinks and generated files (a `GENERATED` or "do not
- * edit" note in the first lines) are skipped.
+ * `node_modules`, symlinks and generated files (`GENERATED`, in capitals,
+ * or an HTML comment saying "do not edit", in the first lines) are skipped.
  *
  * Parsing is lenient: these files were not written for this reader, so
  * syntax it does not support (raw HTML, for one) shows as text instead of
  * failing the build.
  *
- * The documents are compiled into the page, so a build with `dir` set puts
- * them in `dist/web`, which the Worker serves: the plugin warns, and such a
- * build is for local reading only, never for deploying.
+ * The documents would be compiled into the page, and `dist/web` is what the
+ * Worker serves, so a build (`vite build`, `pnpm build`) with any folder set
+ * fails: external documents are for `pnpm dev:web` only.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { basename, delimiter, join, relative, resolve, sep } from "node:path"
-import { pathToFileURL } from "node:url"
 import { Markdown, MarkdownParser } from "effect/ui/html"
 import type { Plugin } from "vite"
 import { type ExternalModule, titleOf } from "./ExternalDocuments.js"
@@ -44,7 +43,7 @@ const markdownFiles = (dir: string, inDocs: boolean, top: boolean): ReadonlyArra
 /** A file that says, near its top, that a tool writes it. */
 export const isGenerated = (source: string): boolean => {
   const head = source.split("\n", 8).join("\n")
-  return /GENERATED/.test(head) || /do not edit/i.test(head)
+  return /\bGENERATED\b/.test(head) || /<!--(?:(?!-->)[\s\S])*do not edit/i.test(head)
 }
 
 /** The compiled documents under `dir`, keyed by `/`-separated relative path. */
@@ -91,12 +90,25 @@ export const parseFolders = (value: string | undefined, separator: string = deli
 /** Where the repository list lives, in a control-tower checkout. */
 export const REPOS_FILE = "control-tower/github-config/src/Repos.ts"
 
-/** The repositories `managed` names in control-tower's `Repos.ts`: the one list of them. */
-export const managedRepos = async (root: string): Promise<ReadonlyArray<string>> => {
+/**
+ * The `name`s in the `managed` array of control-tower's `Repos.ts`, read as
+ * text: the file is not run, so its imports, syntax and side effects cannot
+ * break or touch this build. Throws when the array is not found.
+ */
+export const managedRepos = (root: string): ReadonlyArray<string> => {
   const file = join(root, REPOS_FILE)
   if (!existsSync(file)) throw new Error(`ABOS_REPOS_ROOT: no ${REPOS_FILE} under ${root}; clone control-tower there`)
-  const repos: { readonly managed: ReadonlyArray<{ readonly name: string }> } = await import(pathToFileURL(file).href)
-  return repos.managed.map((repo) => repo.name)
+  return managedNames(readFileSync(file, "utf8"), file)
+}
+
+/** The `name: "…"` values between `export const managed` and the next top-level `export`. */
+export const managedNames = (source: string, file = REPOS_FILE): ReadonlyArray<string> => {
+  const start = source.search(/^export const managed\b/m)
+  if (start === -1) throw new Error(`${file}: no \`export const managed\` to read the repositories from`)
+  const rest = source.slice(start + 1)
+  const end = rest.search(/^export /m)
+  const block = end === -1 ? rest : rest.slice(0, end)
+  return [...block.matchAll(/\bname:\s*"([^"]+)"/g)].map((match) => match[1]!)
 }
 
 /**
@@ -124,16 +136,18 @@ export const parseExclude = (value: string | undefined): ReadonlyArray<string> =
 /**
  * Every folder the environment names: `ABOS_REPOS_ROOT`'s checkouts of the
  * repositories in control-tower's list, less `ABOS_REPOS_EXCLUDE`, then
- * `ABOS_DOCS_DIR`'s folders, and the listed repositories with no checkout.
+ * `ABOS_DOCS_DIR`'s folders (less any that is one of those checkouts, read
+ * already), and the listed repositories with no checkout.
  */
-export const foldersFromEnv = async (
+export const foldersFromEnv = (
   env: Readonly<Record<string, string | undefined>>
-): Promise<{ readonly folders: ReadonlyArray<Folder>; readonly missing: ReadonlyArray<string> }> => {
+): { readonly folders: ReadonlyArray<Folder>; readonly missing: ReadonlyArray<string> } => {
   const root = env["ABOS_REPOS_ROOT"]
   const extra = parseFolders(env["ABOS_DOCS_DIR"])
   if (root === undefined || root === "") return { folders: extra, missing: [] }
-  const repos = reposUnder(resolve(root), await managedRepos(resolve(root)), parseExclude(env["ABOS_REPOS_EXCLUDE"]))
-  return { folders: [...repos.folders, ...extra], missing: repos.missing }
+  const repos = reposUnder(resolve(root), managedRepos(resolve(root)), parseExclude(env["ABOS_REPOS_EXCLUDE"]))
+  const read = new Set(repos.folders.map((folder) => folder.dir))
+  return { folders: [...repos.folders, ...extra.filter((folder) => !read.has(folder.dir))], missing: repos.missing }
 }
 
 export const externalDocuments = (
@@ -142,12 +156,18 @@ export const externalDocuments = (
   const { folders, missing = [] } = options
   const labels = folders.map((folder) => folder.label)
   const repeated = labels.find((label, i) => labels.indexOf(label) !== i)
-  if (repeated !== undefined) throw new Error(`Two document folders are labelled "${repeated}"; write label=path in ABOS_DOCS_DIR`)
-  let building = false
+  if (repeated !== undefined) {
+    throw new Error(`Two document folders are labelled "${repeated}"; give the ABOS_DOCS_DIR one another name with label=path`)
+  }
   return {
     name: "abos-external-documents",
     configResolved: (config) => {
-      building = config.command === "build"
+      if (config.command === "build" && folders.length > 0) {
+        throw new Error(
+          "External documents (ABOS_REPOS_ROOT, ABOS_DOCS_DIR) would be bundled into dist/web, which the Worker serves: " +
+            "unset them to build, and read them with pnpm dev:web"
+        )
+      }
     },
     buildStart() {
       if (missing.length > 0) this.warn(`no checkout of ${missing.join(", ")} under ABOS_REPOS_ROOT; skipped`)
@@ -158,9 +178,6 @@ export const externalDocuments = (
       const compiled = Object.fromEntries(folders.map(({ dir, label, scope }) => {
         const modules = compileFolder(dir, scope)
         for (const path of Object.keys(modules)) this.addWatchFile(join(dir, path))
-        if (building) {
-          this.warn(`${Object.keys(modules).length} documents from ${dir} are in this build: read it locally, do not deploy it`)
-        }
         return [label, modules]
       }))
       return `export default ${JSON.stringify(compiled)}\n`
