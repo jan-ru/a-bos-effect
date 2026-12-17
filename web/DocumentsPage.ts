@@ -10,7 +10,7 @@
 import { Schema } from "effect"
 import { Head, UiSchema } from "effect/ui"
 import { Html, Markdown } from "effect/ui/html"
-import { type Doc, search } from "./Documents.js"
+import { byType, type Doc, inRepo, reposOf, search } from "./Documents.js"
 import type { LibraryType } from "./Frontmatter.js"
 import { LIBRARY } from "./library.js"
 import { AppRoute } from "./routes.js"
@@ -26,6 +26,20 @@ const TYPE_LABEL: Record<LibraryType, string> = {
   repository: "Repository"
 }
 
+/** The heading over each type's run in the list. */
+const GROUP_LABEL: Record<LibraryType, string> = {
+  mission: "Mission",
+  vision: "Vision",
+  policy: "Policies",
+  procedure: "Procedures",
+  process: "Processes",
+  adr: "Decisions (ADRs)",
+  reference: "Reference",
+  repository: "Repository"
+}
+
+const REPOS = reposOf(LIBRARY)
+
 /** The details a document has, as `[label, value]`: external ones have fewer. */
 const details = (doc: Doc): ReadonlyArray<readonly [string, string]> => {
   const rows: ReadonlyArray<readonly [string, string | undefined]> = [
@@ -39,7 +53,8 @@ const details = (doc: Doc): ReadonlyArray<readonly [string, string]> => {
 }
 
 export const DocumentsMessage = UiSchema.TaggedEnum({
-  ChangedQuery: { query: Schema.String }
+  ChangedQuery: { query: Schema.String },
+  ChangedRepo: { repo: Schema.String }
 })
 
 const Reader = <M>(h: Html.H<M>, doc: Doc) =>
@@ -58,20 +73,22 @@ export const DocumentsPage = Html.component({
   name: "DocumentsPage",
   /** The open document's slug, from the URL; `null` on `/documents`. */
   props: Schema.Struct({ slug: Schema.NullOr(Schema.String) }),
-  model: Schema.Struct({ query: Schema.String }),
+  /** `repo` is the repository filter: `""` for all, `"samples"`, or a folder's label. */
+  model: Schema.Struct({ query: Schema.String, repo: Schema.String }),
   message: DocumentsMessage
 }).make({
-  init: () => ({ query: "" }),
+  init: () => ({ query: "", repo: "" }),
   update: ($, message) =>
     DocumentsMessage.match(message, {
-      ChangedQuery: ({ query }) => ({ query })
+      ChangedQuery: ({ query }) => ({ ...$.model, query }),
+      ChangedRepo: ({ repo }) => ({ ...$.model, repo })
     }),
   head: ({ props }) => [
     Head.title(LIBRARY.find((d) => d.slug === props.slug)?.meta.title ?? "Documents")
   ],
-  view: (h, { query }) => {
+  view: (h, { query, repo }) => {
     const slug = h.props.slug
-    const found = search(LIBRARY, query)
+    const found = search(inRepo(LIBRARY, repo), query)
     const open = LIBRARY.find((d) => d.slug === slug)
     return h.div.class("reader").children(
       h.aside.attr("aria-label", "Documents").children(
@@ -80,22 +97,32 @@ export const DocumentsPage = Html.component({
           h.input.attrs({ type: "search" }).value(query)
             .on("input", ({ value }) => DocumentsMessage.ChangedQuery({ query: value }))
         ),
+        h.label.children(
+          "Repository",
+          h.select.value(repo).on("change", ({ value }) => DocumentsMessage.ChangedRepo({ repo: value })).children(
+            h.option.attr("value", "").children("All repositories"),
+            h.option.attr("value", "samples").children("Samples"),
+            REPOS.map((label) => h.option.key(label).attr("value", label).children(label))
+          )
+        ),
         h.p.attr("role", "status").class("count").children(
           found.length === LIBRARY.length
             ? `${LIBRARY.length} documents`
             : `${found.length} of ${LIBRARY.length} documents`
         ),
-        h.ul.class("doc-list").children(found.map((doc) =>
-          h.li.key(doc.slug).children(
-            h.a.attr("href", AppRoute.Document.href({ params: { slug: doc.slug } }))
-              .attr("aria-current", doc.slug === slug ? "page" : undefined)
-              .children(doc.meta.title),
-            h.span.class("doc-type").children(
-              [TYPE_LABEL[doc.meta.type], doc.sample ? "Sample" : doc.meta.repo].filter((part) => part !== undefined)
-                .join(" · ")
-            )
+        byType(found).map(([type, docs]) =>
+          h.section.key(type).class("doc-group").children(
+            h.h2.class("doc-group-heading").children(GROUP_LABEL[type]),
+            h.ul.class("doc-list").children(docs.map((doc) =>
+              h.li.key(doc.slug).children(
+                h.a.attr("href", AppRoute.Document.href({ params: { slug: doc.slug } }))
+                  .attr("aria-current", doc.slug === slug ? "page" : undefined)
+                  .children(doc.meta.title),
+                h.span.class("doc-type").children(doc.sample ? "Sample" : doc.meta.repo ?? "")
+              )
+            ))
           )
-        ))
+        )
       ),
       h.section.class("doc").children(
         open !== undefined

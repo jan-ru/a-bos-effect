@@ -33,7 +33,7 @@ describe("DocumentsPage", () => {
         .expect(Locator.text("2027-04-30")).toExist()
         .expect(Locator.text("Export the VAT ledger for the quarter.")).toExist()
         .expect(HtmlLocator.role("note")).toHaveText(/^Sample document: made-up content/)
-        .expect(Locator.text("Procedure · Sample")).toExist()
+        .expect(Locator.text("Sample")).toExist()
     }))
 
   it.effect("renders tables and links in a document", () =>
@@ -53,6 +53,24 @@ describe("DocumentsPage", () => {
         .expect(link("Tax compliance policy")).toExist()
         .expect(link("Mission")).toBeAbsent()
         .type(search, "")
+        .expect(count).toHaveText("6 documents")
+    }))
+
+  it.effect("groups the list by type", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(DocumentsPage, { slug: null })
+      s.expect(HtmlLocator.role("heading", { level: 2 })).toHaveCount(4)
+        .expect(HtmlLocator.role("heading", { name: "Policies", level: 2 })).toExist()
+        .expect(HtmlLocator.role("heading", { name: "Procedures", level: 2 })).toExist()
+        .type(search, "vat")
+        .expect(HtmlLocator.role("heading", { level: 2 })).toHaveCount(2)
+    }))
+
+  it.effect("filters by repository, the samples being one choice", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(DocumentsPage, { slug: null })
+      s.expect(HtmlLocator.role("option")).toHaveCount(2)
+        .change(HtmlLocator.role("combobox"), "samples")
         .expect(count).toHaveText("6 documents")
     }))
 

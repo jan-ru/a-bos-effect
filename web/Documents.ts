@@ -123,3 +123,17 @@ export const search = (docs: ReadonlyArray<Doc>, query: string): ReadonlyArray<D
   })
 }
 
+/** The documents `filter` keeps: `""` keeps all, `"samples"` the samples, a label that folder's. */
+export const inRepo = (docs: ReadonlyArray<Doc>, filter: string): ReadonlyArray<Doc> =>
+  filter === "" ? docs : docs.filter((doc) => (filter === "samples" ? doc.sample : doc.meta.repo === filter))
+
+/** The folder labels the documents come from, sorted, for the filter's choices. */
+export const reposOf = (docs: ReadonlyArray<Doc>): ReadonlyArray<string> =>
+  [...new Set(docs.flatMap((doc) => (doc.meta.repo === undefined ? [] : [doc.meta.repo])))].toSorted()
+
+/** The documents in runs of one type, in the order they come (`LIBRARY_TYPES` order once sorted). */
+export const byType = (docs: ReadonlyArray<Doc>): ReadonlyArray<readonly [LibraryType, ReadonlyArray<Doc>]> =>
+  LIBRARY_TYPES.flatMap((type) => {
+    const ofType = docs.filter((doc) => doc.meta.type === type)
+    return ofType.length === 0 ? [] : [[type, ofType] as const]
+  })

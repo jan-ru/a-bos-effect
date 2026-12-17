@@ -1,7 +1,7 @@
 import { DevToolsVite } from "@effect/ui-devtools/node"
 import * as MarkdownVite from "effect/ui/html/MarkdownVite"
 import { defineConfig } from "vite"
-import { externalDocuments, parseFolders } from "./ExternalDocumentsVite.js"
+import { externalDocuments, foldersFromEnv } from "./ExternalDocumentsVite.js"
 import { Frontmatter } from "./Frontmatter.js"
 
 /**
@@ -18,18 +18,19 @@ import { Frontmatter } from "./Frontmatter.js"
  * The Markdown plugin compiles `documents/*.md` for the reader, checking each
  * document's front-matter against `Frontmatter`; `vitest.config.ts` uses it too.
  *
- * `ABOS_DOCS_DIR`, when set, names folders outside the repository (such as
- * a finance-tools checkout's `a-bos/` and a control-tower checkout), split
- * by `:` (`;` on Windows), whose `.md` files the reader also lists, without
- * copying them here: see `ExternalDocumentsVite.ts`.
+ * The reader also lists documents from outside the repository, read where
+ * they are (`ExternalDocumentsVite.ts`): with `ABOS_REPOS_ROOT` set to the
+ * folder holding the checkouts, every repository in control-tower's list
+ * (less `ABOS_REPOS_EXCLUDE`, comma-separated names); and every `.md` file
+ * in the folders `ABOS_DOCS_DIR` names, split by `:` (`;` on Windows).
  */
-export default defineConfig({
+export default defineConfig(async () => ({
   root: import.meta.dirname,
   plugins: [
     DevToolsVite.plugin(),
     MarkdownVite.markdown({ frontmatter: Frontmatter }),
-    externalDocuments({ folders: parseFolders(process.env["ABOS_DOCS_DIR"]) })
+    externalDocuments(await foldersFromEnv(process.env))
   ],
   build: { outDir: "../dist/web", emptyOutDir: true },
   server: { proxy: { "/api": { target: "http://127.0.0.1:8787", changeOrigin: true } } }
-})
+}))
