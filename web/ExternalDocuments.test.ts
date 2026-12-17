@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { MarkdownParser } from "effect/ui/html"
 import { combine, fromExternal } from "./Documents.js"
 import { slugOf, titleOf, typeOf } from "./ExternalDocuments.js"
-import { compileFolder, parseFolders } from "./ExternalDocumentsVite.js"
+import { compileFolder, externalDocuments, parseFolders } from "./ExternalDocumentsVite.js"
 import { LIBRARY } from "./library.js"
 
 describe("typeOf", () => {
@@ -44,6 +44,10 @@ describe("typeOf", () => {
 describe("slugOf", () => {
   it("makes the path one lower-case URL segment", () => {
     expect(slugOf("docs/adr/ADR-0001-EDAB-OS.md")).toBe("docs-adr-adr-0001-edab-os")
+  })
+
+  it("leaves nothing in it that breaks a link", () => {
+    expect(slugOf("docs/Q&A #2 (draft) 100%?.md")).toBe("docs-q-a-2-draft-100")
   })
 })
 
@@ -112,9 +116,11 @@ describe("the library with an external folder", () => {
     ])
   })
 
-  it("refuses two documents with one slug", () => {
+  it("numbers a slug already taken, so both documents open", () => {
     const external = fromExternal("a-bos", compileFolder(folder()))
-    expect(() => combine(external, external)).toThrow(/a-bos-docs-vision/)
+    const slugs = combine(external, external).map((d) => d.slug)
+    expect(slugs.filter((slug) => slug.startsWith("a-bos-docs-vision"))).toEqual(["a-bos-docs-vision", "a-bos-docs-vision-2"])
+    expect(new Set(slugs).size).toBe(slugs.length)
   })
 })
 
@@ -134,5 +140,22 @@ describe("parseFolders", () => {
 
   it("refuses two folders with one label", () => {
     expect(() => parseFolders("/a/docs:/b/docs", ":")).toThrow(/"docs"/)
+  })
+})
+
+const resolved = (folders: Parameters<typeof externalDocuments>[0]["folders"], command: "build" | "serve") => () => {
+  const hook = externalDocuments({ folders }).configResolved
+  if (typeof hook === "function") Reflect.apply(hook, undefined, [{ command }])
+}
+
+describe("the plugin", () => {
+
+  it("refuses to build a page with external documents in it", () => {
+    expect(resolved([{ label: "a-bos", dir: folder() }], "build")).toThrow(/dist\/web/)
+  })
+
+  it("builds without them, and serves with them", () => {
+    expect(resolved([], "build")).not.toThrow()
+    expect(resolved([{ label: "a-bos", dir: folder() }], "serve")).not.toThrow()
   })
 })

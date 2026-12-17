@@ -9,9 +9,9 @@
  * syntax it does not support (raw HTML, for one) shows as text instead of
  * failing the build.
  *
- * The documents are compiled into the page, so a build with `dir` set puts
- * them in `dist/web`, which the Worker serves: the plugin warns, and such a
- * build is for local reading only, never for deploying.
+ * The documents would be compiled into the page, and `dist/web` is what the
+ * Worker serves, so a build (`vite build`, `pnpm build`) with any folder set
+ * fails: external documents are for `pnpm dev:web` only.
  */
 import { readdirSync, readFileSync } from "node:fs"
 import { basename, delimiter, join, relative, resolve, sep } from "node:path"
@@ -69,11 +69,15 @@ export const parseFolders = (value: string | undefined, separator: string = deli
 
 export const externalDocuments = (options: { readonly folders: ReadonlyArray<Folder> }): Plugin => {
   const { folders } = options
-  let building = false
   return {
     name: "abos-external-documents",
     configResolved: (config) => {
-      building = config.command === "build"
+      if (config.command === "build" && folders.length > 0) {
+        throw new Error(
+          "External documents (ABOS_DOCS_DIR) would be bundled into dist/web, which the Worker serves: " +
+            "unset it to build, and read them with pnpm dev:web"
+        )
+      }
     },
     resolveId: (id) => (id === MODULE_ID ? RESOLVED_ID : undefined),
     load(id) {
@@ -81,9 +85,6 @@ export const externalDocuments = (options: { readonly folders: ReadonlyArray<Fol
       const compiled = Object.fromEntries(folders.map(({ dir, label }) => {
         const modules = compileFolder(dir)
         for (const path of Object.keys(modules)) this.addWatchFile(join(dir, path))
-        if (building) {
-          this.warn(`${Object.keys(modules).length} documents from ${dir} are in this build: read it locally, do not deploy it`)
-        }
         return [label, modules]
       }))
       return `export default ${JSON.stringify(compiled)}\n`
