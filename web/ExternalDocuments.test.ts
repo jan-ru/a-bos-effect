@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { MarkdownParser } from "effect/ui/html"
 import { combine, fromExternal } from "./Documents.js"
 import { slugOf, titleOf, typeOf } from "./ExternalDocuments.js"
-import { compileFolder } from "./ExternalDocumentsVite.js"
+import { compileFolder, parseFolders } from "./ExternalDocumentsVite.js"
 import { LIBRARY } from "./library.js"
 
 describe("typeOf", () => {
@@ -64,40 +64,67 @@ const folder = (): string => {
 
 describe("compileFolder", () => {
   it("compiles every .md file outside dot folders and node_modules, with no front-matter needed", () => {
-    const docs = fromExternal(compileFolder(folder()))
+    const docs = fromExternal("a-bos", compileFolder(folder()))
     expect(docs.map((d) => [d.slug, d.meta.type, d.meta.title])).toEqual([
-      ["docs-vision", "vision", "Vision"],
-      ["docs-adr-adr-0001-x", "adr", "ADR-0001: Event sourcing"],
-      ["docs-events-glossary", "reference", "glossary"]
+      ["a-bos-docs-vision", "vision", "Vision"],
+      ["a-bos-docs-adr-adr-0001-x", "adr", "ADR-0001: Event sourcing"],
+      ["a-bos-docs-events-glossary", "reference", "glossary"]
     ])
-    expect(docs[0]!.meta).toEqual({ title: "Vision", type: "vision", source: "docs/vision.md" })
+    expect(docs[0]!.meta).toEqual({ title: "Vision", type: "vision", repo: "a-bos", source: "a-bos/docs/vision.md" })
     expect(docs.every((d) => !d.sample)).toBe(true)
   })
 
   it("shows syntax the reader lacks as text instead of failing", () => {
-    const adr = fromExternal(compileFolder(folder())).find((d) => d.meta.type === "adr")!
+    const adr = fromExternal("a-bos", compileFolder(folder())).find((d) => d.meta.type === "adr")!
     expect(adr.text).toContain("<b>")
   })
 })
 
 describe("the library with an external folder", () => {
   it("lists both sets together, by type and then title, the samples marked", () => {
-    const docs = combine(LIBRARY, fromExternal(compileFolder(folder())))
+    const docs = combine(LIBRARY, fromExternal("a-bos", compileFolder(folder())))
     expect(docs.map((d) => [d.slug, d.sample])).toEqual([
       ["mission", true],
-      ["docs-vision", false],
+      ["a-bos-docs-vision", false],
       ["vision", true],
       ["policy-evidence", true],
       ["policy-segregation", true],
       ["policy-tax-compliance", true],
       ["procedure-vat-return", true],
-      ["docs-adr-adr-0001-x", false],
-      ["docs-events-glossary", false]
+      ["a-bos-docs-adr-adr-0001-x", false],
+      ["a-bos-docs-events-glossary", false]
+    ])
+  })
+
+  it("keeps two folders' documents apart by label", () => {
+    const docs = combine(fromExternal("a-bos", compileFolder(folder())), fromExternal("infra", compileFolder(folder())))
+    expect(docs.filter((d) => d.meta.type === "vision").map((d) => [d.slug, d.meta.source])).toEqual([
+      ["a-bos-docs-vision", "a-bos/docs/vision.md"],
+      ["infra-docs-vision", "infra/docs/vision.md"]
     ])
   })
 
   it("refuses two documents with one slug", () => {
-    const external = fromExternal(compileFolder(folder()))
-    expect(() => combine(external, external)).toThrow(/docs-vision/)
+    const external = fromExternal("a-bos", compileFolder(folder()))
+    expect(() => combine(external, external)).toThrow(/a-bos-docs-vision/)
+  })
+})
+
+describe("parseFolders", () => {
+  it("reads label=path and bare paths, labelling a bare path by its folder name", () => {
+    expect(parseFolders("/src/finance-tools/a-bos:ct=/src/Control Tower/:", ":")).toEqual([
+      { label: "a-bos", dir: "/src/finance-tools/a-bos" },
+      { label: "ct", dir: "/src/Control Tower" }
+    ])
+    expect(parseFolders("/src/Control Tower", ":")).toEqual([{ label: "control-tower", dir: "/src/Control Tower" }])
+  })
+
+  it("reads nothing from an unset or empty variable", () => {
+    expect(parseFolders(undefined)).toEqual([])
+    expect(parseFolders(" ")).toEqual([])
+  })
+
+  it("refuses two folders with one label", () => {
+    expect(() => parseFolders("/a/docs:/b/docs", ":")).toThrow(/"docs"/)
   })
 })

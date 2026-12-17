@@ -6,9 +6,9 @@
  * browser; `fromModules` decodes them, and `search` filters them.
  *
  * The documents are made-up samples: no client data goes in `documents/`.
- * `fromExternal` adds documents from a folder outside the repository
- * (`ExternalDocuments.ts`), which have a title, a type and a source path but
- * no owner, version or review date.
+ * `fromExternal` adds documents from folders outside the repository
+ * (`ExternalDocuments.ts`), which have a title, a type, a label for their
+ * folder and a source path, but no owner, version or review date.
  */
 import { Schema } from "effect"
 import { Markdown } from "effect/ui/html"
@@ -22,7 +22,9 @@ export interface DocMeta {
   readonly owner?: string
   readonly version?: string
   readonly review_date?: string
-  /** For an external document, its path in the external folder. */
+  /** For an external document, its folder's label (usually its repository). */
+  readonly repo?: string
+  /** For an external document, `<label>/<path in the folder>`. */
   readonly source?: string
 }
 
@@ -80,13 +82,17 @@ export const fromModules = (modules: Readonly<Record<string, CompiledModule>>): 
       }
     }))
 
-/** The documents from an external folder, keyed by path in that folder, sorted as `fromModules` sorts. */
-export const fromExternal = (modules: Readonly<Record<string, ExternalModule>>): ReadonlyArray<Doc> =>
+/**
+ * The documents from the external folder labelled `label`, keyed by path in
+ * that folder, sorted as `fromModules` sorts. The label leads the slug, so
+ * two folders' `README.md`s do not collide.
+ */
+export const fromExternal = (label: string, modules: Readonly<Record<string, ExternalModule>>): ReadonlyArray<Doc> =>
   sorted(Object.entries(modules).map(([path, module]): Doc => ({
-    slug: externalSlugOf(path),
-    meta: { title: module.title, type: typeOf(path), source: path },
+    slug: `${label}-${externalSlugOf(path)}`,
+    meta: { title: module.title, type: typeOf(path), repo: label, source: `${label}/${path}` },
     body: Markdown.decodeDocument(module.document),
-    text: [module.title, ...textOf(module.document)].join(" ").toLowerCase(),
+    text: [module.title, label, ...textOf(module.document)].join(" ").toLowerCase(),
     sample: false
   })))
 

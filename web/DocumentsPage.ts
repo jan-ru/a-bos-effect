@@ -90,7 +90,8 @@ export const DocumentsPage = Html.component({
               .attr("aria-current", doc.slug === slug ? "page" : undefined)
               .children(doc.meta.title),
             h.span.class("doc-type").children(
-              doc.sample ? `${TYPE_LABEL[doc.meta.type]} · Sample` : TYPE_LABEL[doc.meta.type]
+              [TYPE_LABEL[doc.meta.type], doc.sample ? "Sample" : doc.meta.repo].filter((part) => part !== undefined)
+                .join(" · ")
             )
           )
         ))
