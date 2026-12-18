@@ -26,4 +26,4 @@ jobs:
       # Every tracked file owned by a feature in features.toml, and every spec statement citing a test that exists
       # (jan-ru/control-tower ADR-0016): control-tower's released action (its ADR-0038), pinned by commit with the
       # release as a comment; Dependabot proposes each new release.
-      - uses: jan-ru/control-tower@693b80b9b1d9e585c8e9dbb5134013545bed198c # 2026.12.16
+      - uses: jan-ru/control-tower@65c4bdb5f2d499a9ead6247d5328d05f77a9584c # 2026.12.18
