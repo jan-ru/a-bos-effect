@@ -65,12 +65,17 @@ const at = (value: unknown, ...keys: ReadonlyArray<string>): unknown =>
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0
 
+/**
+ * The counts of a test report. A suite that fails to run (an import error, a beforeAll that throws) counts no failed
+ * test but is not a success: its counts are not what the suite holds, so they are not measured.
+ */
 const testCounts = (report: unknown): Tests | undefined => {
   const passed = at(report, "numPassedTests")
   const failed = at(report, "numFailedTests")
   const pending = at(report, "numPendingTests")
   const todo = at(report, "numTodoTests")
-  return isCount(passed) && isCount(failed) && isCount(pending) && isCount(todo)
+  const ran = at(report, "success") === true || (isCount(failed) && failed > 0)
+  return ran && isCount(passed) && isCount(failed) && isCount(pending) && isCount(todo)
     ? { passed, failed, skipped: pending + todo }
     : undefined
 }
@@ -109,8 +114,8 @@ export const metrics = ({ audit, coverage, env, gates, now, secretsFound, vitest
   const repo = required(env, "GITHUB_REPOSITORY")
   const runId = env["GITHUB_RUN_ID"]
   const tests = testCounts(vitest)
-  // A run with a failed test, or no known result, does not say what the suite covers.
-  const coveragePct = tests?.failed === 0 ? lineCoverage(coverage) : undefined
+  // Only a successful run says what the suite covers.
+  const coveragePct = at(vitest, "success") === true ? lineCoverage(coverage) : undefined
   // Both steps fail on any error, so a pass counted 0; a failed step's count is not known.
   const passed = (name: string): boolean => gates.some((g) => g.name === name && g.passed)
   const vulnerabilities = advisories(audit)

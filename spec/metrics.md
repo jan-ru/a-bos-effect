@@ -13,14 +13,16 @@ from the reports in one directory. Present tense, rewritten in place when the be
   `test/Metrics.test.ts::metrics::leaves out every figure when nothing was measured`
 - A malformed report, or a coverage report with no lines, is not measured.
   `test/Metrics.test.ts::metrics::leaves out the figure of a malformed report`
-- Coverage is left out when a test failed or the tests did not report.
-  `test/Metrics.test.ts::metrics::leaves out the coverage of a run with a failed test, or without a test report`
+- Coverage is written only when the test report says the run succeeded; it is left out when a test failed or the tests
+  did not report. `test/Metrics.test.ts::metrics::leaves out the coverage of a run with a failed test, or without a test report`
+- A run that did not succeed and counts no failed test (a suite that did not run) gives neither tests nor coverage.
+  `test/Metrics.test.ts::metrics::leaves out the tests and coverage of a suite that did not run`
 - Type and lint errors are 0 when their step passed. Otherwise the count is not known and is left out; the gate says
   it did not pass.
   `test/Metrics.test.ts::metrics::leaves out the type and lint errors of a step that did not pass, and records the gate`
 - On a pull request the ref is its head branch, and the commit stays the one measured.
   `test/Metrics.test.ts::metrics::names a pull request's head branch as the ref, and keeps the measured commit`
-- Without the repository, commit or ref there is no file.
+- Without the repository, commit or ref (on a pull request, its head branch) there is no file.
   `test/Metrics.test.ts::metrics::refuses to write a file that does not say what it measured`
 
 ## The command

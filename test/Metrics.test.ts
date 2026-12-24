@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +14,7 @@ const env = {
   GITHUB_SERVER_URL: "https://github.com",
   GITHUB_RUN_ID: "42"
 }
-const vitest = { numPassedTests: 10, numFailedTests: 0, numPendingTests: 1, numTodoTests: 2 }
+const vitest = { success: true, numPassedTests: 10, numFailedTests: 0, numPendingTests: 1, numTodoTests: 2 }
 const coverage = { total: { lines: { total: 300, covered: 200, pct: 66.66 } } }
 const audit = { metadata: { vulnerabilities: { info: 5, low: 4, moderate: 3, high: 2, critical: 1 } } }
 const nothing: Input = { env, now: new Date("2026-12-24T10:00:00.123Z"), gates: [] }
@@ -52,12 +52,20 @@ describe("metrics", () => {
       coverage: { total: { lines: { total: 0, covered: 0, pct: 100 } } },
       audit: { error: { code: "ERR_PNPM_AUDIT_BAD_RESPONSE" } }
     })).toEqual(identity)
+    const tests = { tests: { passed: 10, failed: 0, skipped: 3 } }
+    for (const lines of [{ total: 0, covered: 0 }, { total: 300, covered: "200" }]) {
+      expect(metrics({ ...nothing, vitest, coverage: { total: { lines } } }).quality).toEqual(tests)
+    }
   })
 
   it("leaves out the coverage of a run with a failed test, or without a test report", () => {
-    const failed = metrics({ ...nothing, vitest: { ...vitest, numFailedTests: 1 }, coverage })
+    const failed = metrics({ ...nothing, vitest: { ...vitest, success: false, numFailedTests: 1 }, coverage })
     expect(failed.quality).toEqual({ tests: { passed: 10, failed: 1, skipped: 3 } })
     expect(metrics({ ...nothing, coverage }).quality).toBeUndefined()
+  })
+
+  it("leaves out the tests and coverage of a suite that did not run", () => {
+    expect(metrics({ ...nothing, vitest: { ...vitest, success: false }, coverage }).quality).toBeUndefined()
   })
 
   it("leaves out the type and lint errors of a step that did not pass, and records the gate", () => {
@@ -73,7 +81,10 @@ describe("metrics", () => {
   })
 
   it("refuses to write a file that does not say what it measured", () => {
-    expect(() => metrics({ ...nothing, env: { ...env, GITHUB_SHA: undefined } })).toThrow(/GITHUB_SHA/)
+    for (const name of ["GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_REF"] as const) {
+      expect(() => metrics({ ...nothing, env: { ...env, [name]: undefined } })).toThrow(name)
+    }
+    expect(() => metrics({ ...nothing, env: { ...env, GITHUB_REF: "refs/pull/7/merge" } })).toThrow(/GITHUB_HEAD_REF/)
   })
 })
 
@@ -93,18 +104,20 @@ describe("the arguments", () => {
   })
 })
 
-/** Run the script over a reports directory holding these files, and parse what it prints. */
-const run = (files: Readonly<Record<string, string>>, ...args: ReadonlyArray<string>): unknown => {
+/** Run the script over a reports directory holding these files, and parse what it prints; its warnings are kept off the test output. */
+const run = (files: Readonly<Record<string, string>>, ...args: ReadonlyArray<string>) => {
   const reports = mkdtempSync(join(tmpdir(), "metrics-"))
   try {
     mkdirSync(join(reports, "coverage"))
     for (const [name, text] of Object.entries(files)) writeFileSync(join(reports, name), text)
     const script = fileURLToPath(new URL("../scripts/metrics.ts", import.meta.url))
-    const out = execFileSync(process.execPath, [script, reports, ...args], {
+    const { status, stderr, stdout } = spawnSync(process.execPath, [script, reports, ...args], {
       encoding: "utf8",
       env: { ...process.env, ...env, GITHUB_HEAD_REF: "" }
     })
-    return JSON.parse(out)
+    expect({ status, stderr }).toMatchObject({ status: 0 })
+    const file: unknown = JSON.parse(stdout)
+    return { file, stderr }
   } finally {
     rmSync(reports, { recursive: true })
   }
@@ -117,7 +130,9 @@ describe("the command", () => {
       "coverage/coverage-summary.json": JSON.stringify(coverage),
       "pnpm-audit.json": JSON.stringify(audit)
     }
-    expect(run(files, "--gate", "tests=success", "--secrets-found", "2")).toMatchObject({
+    const { file, stderr } = run(files, "--gate", "tests=success", "--secrets-found", "2")
+    expect(stderr).toBe("")
+    expect(file).toMatchObject({
       repo: "example/repo",
       quality: { coverage_pct: 66.7, tests: { passed: 10 } },
       security: { vulnerabilities: { critical: 1 }, secrets_found: 2 },
@@ -126,7 +141,10 @@ describe("the command", () => {
   })
 
   it("leaves out a report that is empty or not JSON, and still writes the file", () => {
-    const result = run({ "vitest.json": "", "pnpm-audit.json": "not json" }, "--secrets-found", "")
+    const { file: result, stderr } = run({ "vitest.json": "", "pnpm-audit.json": "not json" }, "--secrets-found", "")
+    for (const name of ["vitest.json", "coverage-summary.json", "pnpm-audit.json"]) {
+      expect(stderr).toMatch(new RegExp(`warning: not measured, .*${name}`))
+    }
     expect(result).toMatchObject({ repo: "example/repo" })
     expect(result).not.toHaveProperty("quality")
     expect(result).not.toHaveProperty("security")
