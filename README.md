@@ -80,6 +80,10 @@ CI audits the dependencies (moderate and above fail the build), then runs `pnpm 
 `oxlint-tsgolint`, which is built on the TypeScript 7 compiler this repo uses; typescript-eslint
 supports TypeScript only up to 6.0.
 
+Every push to `main` also publishes `metrics.json` (tests, line coverage, type and lint errors,
+advisories, secrets found, and whether each check passed) as the workflow artifact `metrics`, which
+jan-ru/control-tower collects: [spec/metrics.md](spec/metrics.md).
+
 `pnpm check` also runs [knip](https://knip.dev) over the dependencies (`pnpm deps`): a declared
 dependency nothing uses, or a used one that is not declared, fails it. Only dependencies are
 checked, not unused files or exports. `knip.jsonc` names the entry points knip does not find on its

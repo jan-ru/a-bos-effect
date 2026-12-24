@@ -3,3 +3,6 @@ dist/
 coverage/
 # Alchemy's state and local Cloudflare emulation (alchemy dev)
 .alchemy/
+# What .github/workflows/metrics.yml measures, when run by hand
+reports/
+/metrics.json
