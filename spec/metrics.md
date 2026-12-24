@@ -45,8 +45,8 @@ from the reports in one directory. Present tense, rewritten in place when the be
 - The file is checked against control-tower's schema at a fixed commit, and uploaded as the artifact `metrics` only
   from a push to `main`.
   `test/Metrics.test.ts::the workflow::checks the file against control-tower's schema, then uploads it as metrics, only from a push to main`
-- Line coverage is over every `.ts` file in `src/`, `web/` and `worker/`, without the tests and the generated
-  `worker/register.ts` (`vitest.config.ts`). `untested`
+- Line coverage is over every `.ts` file in `src/`, `web/` and `worker/`, without the tests, the declaration files
+  (`*.d.ts`) and the generated `worker/register.ts` (`vitest.config.ts`). `untested`
 
 ## Known gaps
 

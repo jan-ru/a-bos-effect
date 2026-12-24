@@ -160,9 +160,12 @@ describe("the workflow", () => {
   it("writes the file whatever the checks' outcomes, and passes each on as a gate", () => {
     for (const name of ["typecheck", "lint", "deps", "tests", "build"]) {
       expect(step(`id: ${name}\n`)).toContain("continue-on-error: true")
-      expect(step("scripts/metrics.ts")).toContain(`--gate "${name}=$`)
-      expect(step("scripts/metrics.ts")).toContain(`\${{ steps.${name}.outcome }}`)
+      const variable = name.toUpperCase()
+      expect(step("scripts/metrics.ts")).toContain(`${variable}: \${{ steps.${name}.outcome }}\n`)
+      expect(step("scripts/metrics.ts")).toContain(`--gate "${name}=$${variable}"`)
     }
+    // An advisory makes the audit exit 1, which must not stop the file.
+    expect(step("pnpm audit --json").trimEnd()).toMatch(/\|\| true$/)
   })
 
   it("counts the secrets straight after the checkout, before a step writes into the tree", () => {
@@ -176,6 +179,7 @@ describe("the workflow", () => {
     const check = steps.findIndex((s) => s.includes("schema/metrics.v1.schema.json"))
     const upload = steps.findIndex((s) => s.includes("actions/upload-artifact@"))
     expect(check).toBeGreaterThan(0)
+    expect(steps[check]).toMatch(/control-tower\/[0-9a-f]{40}\/schema\/metrics\.v1\.schema\.json/)
     expect(steps[check]).not.toContain("continue-on-error")
     expect(upload).toBeGreaterThan(check)
     expect(steps[upload]).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'")
