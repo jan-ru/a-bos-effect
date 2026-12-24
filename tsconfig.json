@@ -22,5 +22,5 @@
       }
     ]
   },
-  "include": ["src", "test", "worker", "alchemy.run.ts", "vitest.config.ts"]
+  "include": ["src", "test", "scripts", "worker", "alchemy.run.ts", "vitest.config.ts"]
 }

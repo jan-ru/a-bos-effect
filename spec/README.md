@@ -14,3 +14,4 @@ count of `untested` statements is held to `untested` in `features.toml` (0 when 
 | Area | Code |
 |---|---|
 | [The HTTP API, `abos serve` and the Worker](api.md) | `src/Api.ts`, `src/Handlers.ts`, `src/Server.ts`, `worker/` |
+| [metrics.json, for control-tower](metrics.md) | `scripts/metrics.ts`, `.github/workflows/metrics.yml` |

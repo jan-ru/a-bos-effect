@@ -34,6 +34,12 @@ first_cut = true
 code = ["alchemy.run.ts", ".github/workflows/deploy.yml"]
 
 [[feature]]
+id = "metrics"
+name = "metrics.json, measured on main for control-tower"
+spec = "spec/metrics.md"
+code = ["scripts/metrics.ts", "test/Metrics.test.ts"]
+
+[[feature]]
 id = "tooling"
 name = "Build, type check, lint, tests and CI"
 first_cut = true
