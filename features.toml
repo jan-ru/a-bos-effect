@@ -8,6 +8,9 @@
 # Not code: documentation and the rendered process diagrams.
 ignore = ["**/*.md", "LICENSE.md", ".gitignore", ".gitattributes", "processes/*.png"]
 
+# One statement may say `untested`: spec/metrics.md's line-coverage scope, which vitest.config.ts sets.
+untested = 1
+
 [[feature]]
 id = "api"
 name = "The HTTP API, abos serve and the Worker"
@@ -37,7 +40,7 @@ code = ["alchemy.run.ts", ".github/workflows/deploy.yml"]
 id = "metrics"
 name = "metrics.json, measured on main for control-tower"
 spec = "spec/metrics.md"
-code = ["scripts/metrics.ts", "test/Metrics.test.ts"]
+code = ["scripts/metrics.ts", "test/Metrics.test.ts", ".github/workflows/metrics.yml"]
 
 [[feature]]
 id = "tooling"

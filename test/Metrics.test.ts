@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -148,5 +148,38 @@ describe("the command", () => {
     expect(result).toMatchObject({ repo: "example/repo" })
     expect(result).not.toHaveProperty("quality")
     expect(result).not.toHaveProperty("security")
+  })
+})
+
+describe("the workflow", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/metrics.yml", import.meta.url), "utf8")
+  /** The steps, each as its text, in order. */
+  const steps = workflow.split(/^ {6}- /m).slice(1)
+  const step = (text: string): string => steps.find((s) => s.includes(text)) ?? ""
+
+  it("writes the file whatever the checks' outcomes, and passes each on as a gate", () => {
+    for (const name of ["typecheck", "lint", "deps", "tests", "build"]) {
+      expect(step(`id: ${name}\n`)).toContain("continue-on-error: true")
+      expect(step("scripts/metrics.ts")).toContain(`--gate "${name}=$`)
+      expect(step("scripts/metrics.ts")).toContain(`\${{ steps.${name}.outcome }}`)
+    }
+  })
+
+  it("counts the secrets straight after the checkout, before a step writes into the tree", () => {
+    expect(steps[0]).toContain("actions/checkout@")
+    expect(steps[1]).toContain("jan-ru/.github/actions/gitleaks@")
+    expect(steps[1]).toContain("continue-on-error: true")
+    expect(step("scripts/metrics.ts")).toContain("steps.secrets.outputs.count")
+  })
+
+  it("checks the file against control-tower's schema, then uploads it as metrics, only from a push to main", () => {
+    const check = steps.findIndex((s) => s.includes("schema/metrics.v1.schema.json"))
+    const upload = steps.findIndex((s) => s.includes("actions/upload-artifact@"))
+    expect(check).toBeGreaterThan(0)
+    expect(steps[check]).not.toContain("continue-on-error")
+    expect(upload).toBeGreaterThan(check)
+    expect(steps[upload]).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'")
+    expect(steps[upload]).toContain("name: metrics\n")
+    expect(steps[upload]).toContain("path: metrics.json\n")
   })
 })

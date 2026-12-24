@@ -35,3 +35,19 @@ from the reports in one directory. Present tense, rewritten in place when the be
   `test/Metrics.test.ts::the arguments::takes a gate as NAME=OUTCOME, passed only on success`
 - `--secrets-found` is a count; empty is not measured.
   `test/Metrics.test.ts::the arguments::takes the secrets found as a count, empty as not measured`
+
+## The run (`.github/workflows/metrics.yml`)
+
+- Typecheck, lint, deps, tests and build may each fail: the file is still written, with each outcome as a gate.
+  `test/Metrics.test.ts::the workflow::writes the file whatever the checks' outcomes, and passes each on as a gate`
+- The shared gitleaks action counts the secrets in the tracked files, straight after the checkout.
+  `test/Metrics.test.ts::the workflow::counts the secrets straight after the checkout, before a step writes into the tree`
+- The file is checked against control-tower's schema at a fixed commit, and uploaded as the artifact `metrics` only
+  from a push to `main`.
+  `test/Metrics.test.ts::the workflow::checks the file against control-tower's schema, then uploads it as metrics, only from a push to main`
+- Line coverage is over every `.ts` file in `src/`, `web/` and `worker/`, without the tests and the generated
+  `worker/register.ts` (`vitest.config.ts`). `untested`
+
+## Known gaps
+
+The artifact expires after 90 days: with no push to `main` for that long, control-tower shows "nothing published".
